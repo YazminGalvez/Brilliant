@@ -140,6 +140,66 @@ void main() {
       expect(sala.motivoFin, 'meta');
     });
 
+    test('Lee los tableros válidos de cada jugador', () {
+      final casillasDeAna = List.generate(49, (indice) => indice % 7);
+      final casillasDeLuis = List.filled(49, 0);
+      final sala = SalaPartida.desdeJson(
+        salaJson(
+          comenzada: true,
+          cambios: {
+            'tableros': {'ana': casillasDeAna, 'luis': casillasDeLuis},
+          },
+        ),
+      );
+
+      expect(sala.tableros, {'ana': casillasDeAna, 'luis': casillasDeLuis});
+    });
+
+    test('Sin tableros en la sala quedan vacíos', () {
+      expect(SalaPartida.desdeJson(salaJson()).tableros, isEmpty);
+      expect(
+        SalaPartida.desdeJson(salaJson(cambios: {'tableros': null})).tableros,
+        isEmpty,
+      );
+    });
+
+    test('Ignora sin error los tableros inválidos y conserva los válidos', () {
+      final valido = List.filled(49, 3);
+      final sala = SalaPartida.desdeJson(
+        salaJson(
+          comenzada: true,
+          cambios: {
+            'tableros': {
+              'ana': valido,
+              'corto': List.filled(48, 1),
+              'largo': List.filled(50, 1),
+              'fuera': [...List.filled(48, 1), 7],
+              'negativo': [-1, ...List.filled(48, 1)],
+              'texto': [...List.filled(48, 1), '2'],
+              'decimal': [...List.filled(48, 1), 2.5],
+              'nulo': null,
+              'mapa': {'0': 1},
+            },
+          },
+        ),
+      );
+
+      expect(sala.tableros, {'ana': valido});
+    });
+
+    test('Tableros que no son un mapa se ignoran sin error', () {
+      expect(
+        SalaPartida.desdeJson(
+          salaJson(cambios: {'tableros': List.filled(49, 1)}),
+        ).tableros,
+        isEmpty,
+      );
+      expect(
+        SalaPartida.desdeJson(salaJson(cambios: {'tableros': 'nada'})).tableros,
+        isEmpty,
+      );
+    });
+
     test('Dos salas con los mismos datos son iguales', () {
       expect(
         SalaPartida.desdeJson(salaJson()),
@@ -560,6 +620,29 @@ void main() {
       });
     });
 
+    test('Manda las casillas del tablero junto a los números', () async {
+      final peticiones = <http.Request>[];
+      final partidas = await partidasQueResponden(
+        (_) => respuestaJson(salaJson(comenzada: true), 200),
+        peticiones: peticiones,
+      );
+      final casillas = List.generate(49, (indice) => indice % 7);
+
+      await partidas.enviarTablero('K7M2QX', [
+        3,
+        1,
+        6,
+        2,
+        5,
+        4,
+      ], casillas: casillas);
+
+      expect(cuerpoDe(peticiones.single), {
+        'numeros': [3, 1, 6, 2, 5, 4],
+        'casillas': casillas,
+      });
+    });
+
     test('Devuelve la sala con mi tablero', () async {
       final partidas = await partidasQueResponden(
         (_) => respuestaJson(
@@ -660,6 +743,29 @@ void main() {
         });
       },
     );
+
+    test('Manda las casillas del tablero al terminar el turno', () async {
+      final peticiones = <http.Request>[];
+      final partidas = await partidasQueResponden(
+        (_) => respuestaJson(salaJson(ronda: 3, comenzada: true), 200),
+        peticiones: peticiones,
+      );
+      final casillas = List.filled(49, 2);
+
+      await partidas.terminarTurno(
+        'K7M2QX',
+        3,
+        tableroLleno: true,
+        casillas: casillas,
+      );
+
+      expect(cuerpoDe(peticiones.single), {
+        'ronda': 3,
+        'tableroLleno': true,
+        'zona': null,
+        'casillas': casillas,
+      });
+    });
 
     test('Sin zona completada manda zona null', () async {
       final peticiones = <http.Request>[];

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:juego_brilliant/mapa.dart';
 import 'package:juego_brilliant/mapas.dart';
 import 'package:juego_brilliant/puntos_multijugador.dart';
+import 'package:juego_brilliant/tablero.dart';
 import 'package:frontend/autenticacion.dart';
 import 'package:frontend/partidas.dart';
 import 'package:frontend/vigilante_sala.dart';
@@ -15,16 +16,27 @@ Mapa? mapaDeLaSala(SalaPartida sala) {
   return null;
 }
 
+List<int> casillasDelTablero(Tablero tablero) => [
+  for (var fila = 0; fila < 7; fila++)
+    for (var columna = 0; columna < 7; columna++)
+      tablero.obtenerCelda(fila, columna).valor ?? 0,
+];
+
 class AvisoTurno {
   const AvisoTurno({
     required this.ronda,
     required this.tableroLleno,
     required this.zona,
+    this.casillas,
   });
 
   final int ronda;
   final bool tableroLleno;
   final int? zona;
+  final List<int>? casillas;
+
+  AvisoTurno sinCasillas() =>
+      AvisoTurno(ronda: ronda, tableroLleno: tableroLleno, zona: zona);
 }
 
 class PartidaCompartida extends ChangeNotifier {
@@ -78,6 +90,9 @@ class PartidaCompartida extends ChangeNotifier {
   int _fallosSeguidos = 0;
   bool _concediendo = false;
   ErrorAutenticacion? _errorConceder;
+  ErrorAutenticacion? _avisoCasillas;
+
+  ErrorAutenticacion? get avisoCasillas => _avisoCasillas;
 
   bool get concedi => _concedi || (yo?.concedio ?? false);
   bool get concediendo => _concediendo;
@@ -208,20 +223,26 @@ class PartidaCompartida extends ChangeNotifier {
     _reintento = null;
   }
 
-  Future<bool> enviarTablero(List<int> numeros) async {
+  Future<bool> enviarTablero(List<int> numeros, {List<int>? casillas}) async {
     if (_enviando || _cerrada) return false;
 
     _enviando = true;
     _error = null;
     notifyListeners();
 
+    final enviadas = _casillasPermitidas(casillas);
     try {
-      final sala = await partidas.enviarTablero(_sala.codigo, numeros);
+      final sala = await partidas.enviarTablero(
+        _sala.codigo,
+        numeros,
+        casillas: enviadas,
+      );
       _enviando = false;
       _recibirSala(sala);
       return true;
     } on ErrorAutenticacion catch (error) {
       _enviando = false;
+      if (_rechazoCasillas(error, enviadas)) return enviarTablero(numeros);
       _error = error;
       if (error.codigoServidor == 'PARTIDA_NO_ENCONTRADA') {
         _cerrada = true;
@@ -280,13 +301,18 @@ class PartidaCompartida extends ChangeNotifier {
     }
   }
 
-  void terminarTurno({required bool tableroLleno, int? zona}) {
+  void terminarTurno({
+    required bool tableroLleno,
+    int? zona,
+    List<int>? casillas,
+  }) {
     if (!puedoJugarRonda) return;
 
     _avisoPendiente = AvisoTurno(
       ronda: _sala.ronda,
       tableroLleno: tableroLleno,
       zona: zona,
+      casillas: _casillasPermitidas(casillas),
     );
     _miTableroLleno = _miTableroLleno || tableroLleno;
     if (zona != null) _misZonas.putIfAbsent(zona, () => _sala.ronda);
@@ -307,12 +333,19 @@ class PartidaCompartida extends ChangeNotifier {
         aviso.ronda,
         tableroLleno: aviso.tableroLleno,
         zona: aviso.zona,
+        casillas: aviso.casillas,
       );
       _avisando = false;
       if (identical(_avisoPendiente, aviso)) _confirmarAviso();
       _recibirSala(sala);
     } on ErrorAutenticacion catch (error) {
       _avisando = false;
+      if (_rechazoCasillas(error, aviso.casillas) &&
+          identical(_avisoPendiente, aviso)) {
+        _avisoPendiente = aviso.sinCasillas();
+        _enviarAviso();
+        return;
+      }
       _errorTurno = error;
       if (error.codigoServidor == 'PARTIDA_NO_ENCONTRADA') {
         _cerrada = true;
@@ -325,6 +358,18 @@ class PartidaCompartida extends ChangeNotifier {
       _avisando = false;
       _programarReintento();
     }
+  }
+
+  List<int>? _casillasPermitidas(List<int>? casillas) =>
+      _avisoCasillas == null ? casillas : null;
+
+  bool _rechazoCasillas(ErrorAutenticacion error, List<int>? enviadas) {
+    if (enviadas == null || error.codigoServidor != 'DATOS_INVALIDOS') {
+      return false;
+    }
+    _avisoCasillas = error;
+    debugPrint('El servidor rechazó las casillas: ${error.mensaje}');
+    return true;
   }
 
   static bool _convieneReintentar(ErrorAutenticacion error) {

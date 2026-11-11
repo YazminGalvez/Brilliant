@@ -5,6 +5,8 @@ import 'package:frontend/autenticacion.dart';
 import 'package:frontend/partida_compartida.dart';
 import 'package:frontend/partidas.dart';
 import 'package:juego_brilliant/mapa_dos.dart';
+import 'package:juego_brilliant/mapa.dart';
+import 'package:juego_brilliant/mapas.dart';
 
 import 'partidas_de_prueba.dart';
 
@@ -36,6 +38,7 @@ class PartidasFalsas extends ServicioPartidas {
   ], ronda: 3);
   final tablerosEnviados = <List<int>>[];
   final turnosAvisados = <AvisoTurno>[];
+  final casillasEnviadas = <List<int>?>[];
   var concesiones = 0;
 
   @override
@@ -48,8 +51,13 @@ class PartidasFalsas extends ServicioPartidas {
   Future<SalaPartida> consultar(String codigo) async => alConsultar(codigo);
 
   @override
-  Future<SalaPartida> enviarTablero(String codigo, List<int> numeros) async {
+  Future<SalaPartida> enviarTablero(
+    String codigo,
+    List<int> numeros, {
+    List<int>? casillas,
+  }) async {
     tablerosEnviados.add(numeros);
+    casillasEnviadas.add(casillas);
     return alEnviarTablero(numeros);
   }
 
@@ -59,11 +67,13 @@ class PartidasFalsas extends ServicioPartidas {
     int ronda, {
     required bool tableroLleno,
     int? zona,
+    List<int>? casillas,
   }) async {
     final aviso = AvisoTurno(
       ronda: ronda,
       tableroLleno: tableroLleno,
       zona: zona,
+      casillas: casillas,
     );
     turnosAvisados.add(aviso);
     return alTerminarTurno(aviso);
@@ -99,6 +109,25 @@ SalaPartida salaConJugadores(
       'terminada': terminada,
     },
   ),
+);
+
+void comprobarCasillasIniciales(Mapa mapa) {
+  final tablero = mapa.crearTablero()
+    ..establecerValoresIniciales([1, 2, 3, 4, 5, 6]);
+  final esperadas = List.filled(49, 0);
+  for (final (indice, (fila, columna)) in mapa.celdasIniciales.indexed) {
+    esperadas[(fila - 1) * 7 + columna - 1] = indice + 1;
+  }
+
+  expect(casillasDelTablero(tablero), esperadas);
+}
+
+final casillasDePrueba = List.generate(49, (indice) => indice % 7);
+
+const rechazoDeDatos = ErrorAutenticacion(
+  'Los datos de la partida no son válidos.',
+  codigo: 400,
+  codigoServidor: 'DATOS_INVALIDOS',
 );
 
 SalaPartida rondaDeAnaYLuis(int ronda, {bool anaJugo = false}) =>
@@ -1106,5 +1135,195 @@ void main() {
     final sala = salaConJugadores([jugador('ana')]);
 
     expect(mapaDeLaSala(sala), same(mapaDos));
+  });
+
+  group('Casillas del tablero', () {
+    test('Un tablero vacío da 49 ceros', () {
+      expect(casillasDelTablero(mapaDos.crearTablero()), List.filled(49, 0));
+    });
+
+    test(
+      'Un tablero parcial pone cada número en fila por siete más columna',
+      () {
+        final tablero = mapaDos.crearTablero()
+          ..colocarDato(0, 0, 5)
+          ..colocarDato(3, 4, 2)
+          ..colocarDato(6, 6, 6);
+
+        final casillas = casillasDelTablero(tablero);
+
+        expect(casillas, hasLength(49));
+        expect(casillas[0], 5);
+        expect(casillas[3 * 7 + 4], 2);
+        expect(casillas[48], 6);
+        expect(casillas.where((casilla) => casilla != 0), hasLength(3));
+      },
+    );
+
+    test('Un tablero lleno conserva todos sus números', () {
+      final tablero = mapaDos.crearTablero();
+      for (var fila = 0; fila < 7; fila++) {
+        for (var columna = 0; columna < 7; columna++) {
+          tablero.colocarDato(fila, columna, (fila + columna) % 6 + 1);
+        }
+      }
+
+      expect(casillasDelTablero(tablero), [
+        for (var fila = 0; fila < 7; fila++)
+          for (var columna = 0; columna < 7; columna++)
+            (fila + columna) % 6 + 1,
+      ]);
+    });
+
+    test('En el mapa uno los números iniciales caen en sus celdas', () {
+      comprobarCasillasIniciales(mapasDisponibles[0]);
+    });
+
+    test('En el mapa dos los números iniciales caen en sus celdas', () {
+      comprobarCasillasIniciales(mapasDisponibles[1]);
+    });
+
+    test('En el mapa tres los números iniciales caen en sus celdas', () {
+      comprobarCasillasIniciales(mapasDisponibles[2]);
+    });
+
+    test('En el mapa cuatro los números iniciales caen en sus celdas', () {
+      comprobarCasillasIniciales(mapasDisponibles[3]);
+    });
+  });
+
+  group('Casillas en los envíos', () {
+    test('Enviar el tablero pasa las casillas al servidor', () async {
+      final compartida = compartidaCon(
+        salaConJugadores([jugador('ana'), jugador('luis')]),
+      );
+
+      await compartida.enviarTablero([
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+      ], casillas: casillasDePrueba);
+
+      expect(partidas.casillasEnviadas.single, casillasDePrueba);
+    });
+
+    test('Terminar el turno pasa las casillas al servidor', () async {
+      final compartida = compartidaCon(rondaDeAnaYLuis(2));
+
+      compartida.terminarTurno(tableroLleno: false, casillas: casillasDePrueba);
+      await pumpEventQueue();
+
+      expect(partidas.turnosAvisados.single.casillas, casillasDePrueba);
+    });
+
+    testWidgets('El reintento del turno manda las mismas casillas', (
+      tester,
+    ) async {
+      var fallos = 1;
+      partidas.alTerminarTurno = (aviso) {
+        if (fallos-- > 0) throw errorDeConexion;
+        return rondaDeAnaYLuis(aviso.ronda + 1);
+      };
+      final compartida = PartidaCompartida(
+        partidas: partidas,
+        salaInicial: rondaDeAnaYLuis(1),
+      );
+
+      compartida.terminarTurno(tableroLleno: false, casillas: casillasDePrueba);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(partidas.turnosAvisados, hasLength(2));
+      expect(partidas.turnosAvisados[0].casillas, casillasDePrueba);
+      expect(partidas.turnosAvisados[1].casillas, casillasDePrueba);
+      expect(compartida.avisoPendiente, isNull);
+      compartida.dispose();
+    });
+
+    test(
+      'Si el servidor rechaza las casillas del turno lo reenvía sin ellas',
+      () async {
+        partidas.alTerminarTurno = (aviso) {
+          if (aviso.casillas != null) throw rechazoDeDatos;
+          return rondaDeAnaYLuis(aviso.ronda + 1);
+        };
+        final compartida = compartidaCon(rondaDeAnaYLuis(1));
+
+        compartida.terminarTurno(
+          tableroLleno: false,
+          zona: 3,
+          casillas: casillasDePrueba,
+        );
+        await pumpEventQueue();
+
+        expect(partidas.turnosAvisados, hasLength(2));
+        expect(partidas.turnosAvisados[1].casillas, isNull);
+        expect(partidas.turnosAvisados[1].zona, 3);
+        expect(compartida.avisoCasillas, rechazoDeDatos);
+        expect(compartida.errorTurno, isNull);
+        expect(compartida.avisoPendiente, isNull);
+        expect(compartida.sala.ronda, 2);
+      },
+    );
+
+    test('Tras un rechazo de casillas ya no se vuelven a mandar', () async {
+      partidas.alTerminarTurno = (aviso) {
+        if (aviso.casillas != null) throw rechazoDeDatos;
+        return rondaDeAnaYLuis(aviso.ronda + 1);
+      };
+      final compartida = compartidaCon(rondaDeAnaYLuis(1));
+
+      compartida.terminarTurno(tableroLleno: false, casillas: casillasDePrueba);
+      await pumpEventQueue();
+      compartida.terminarTurno(tableroLleno: false, casillas: casillasDePrueba);
+      await pumpEventQueue();
+
+      expect(partidas.turnosAvisados, hasLength(3));
+      expect(partidas.turnosAvisados[2].casillas, isNull);
+    });
+
+    test('Un turno rechazado sin casillas no se reenvía', () async {
+      partidas.alTerminarTurno = (_) => throw rechazoDeDatos;
+      final compartida = compartidaCon(rondaDeAnaYLuis(1));
+
+      compartida.terminarTurno(tableroLleno: false, casillas: casillasDePrueba);
+      await pumpEventQueue();
+
+      expect(partidas.turnosAvisados, hasLength(2));
+      expect(compartida.errorTurno, rechazoDeDatos);
+      expect(compartida.avisoPendiente?.casillas, isNull);
+    });
+
+    test(
+      'Si el servidor rechaza las casillas del tablero lo reenvía sin ellas',
+      () async {
+        var llamadas = 0;
+        partidas.alEnviarTablero = (_) {
+          if (llamadas++ == 0) throw rechazoDeDatos;
+          return salaConJugadores([jugador('ana', tableroListo: true)]);
+        };
+        final compartida = compartidaCon(
+          salaConJugadores([jugador('ana'), jugador('luis')]),
+        );
+
+        final enviado = await compartida.enviarTablero([
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+        ], casillas: casillasDePrueba);
+
+        expect(enviado, isTrue);
+        expect(partidas.casillasEnviadas, [casillasDePrueba, null]);
+        expect(partidas.tablerosEnviados, hasLength(2));
+        expect(compartida.avisoCasillas, rechazoDeDatos);
+        expect(compartida.error, isNull);
+      },
+    );
   });
 }

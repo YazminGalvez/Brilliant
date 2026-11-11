@@ -57,6 +57,7 @@ class ServicioPartidasFalso extends ServicioPartidas {
 
   final tablerosEnviados = <List<int>>[];
   final turnosAvisados = <TurnoAvisado>[];
+  final casillasEnviadas = <List<int>?>[];
 
   SalaPartida get sala => SalaPartida.desdeJson(datos);
 
@@ -88,8 +89,13 @@ class ServicioPartidasFalso extends ServicioPartidas {
   Future<SalaPartida> consultar(String codigo) async => sala;
 
   @override
-  Future<SalaPartida> enviarTablero(String codigo, List<int> numeros) async {
+  Future<SalaPartida> enviarTablero(
+    String codigo,
+    List<int> numeros, {
+    List<int>? casillas,
+  }) async {
     tablerosEnviados.add(numeros);
+    casillasEnviadas.add(casillas);
     cambiarJugador('ana', {'tableroListo': true});
     cambiarSala({'miTablero': numeros});
     return sala;
@@ -101,8 +107,10 @@ class ServicioPartidasFalso extends ServicioPartidas {
     int ronda, {
     required bool tableroLleno,
     int? zona,
+    List<int>? casillas,
   }) async {
     turnosAvisados.add((ronda: ronda, tableroLleno: tableroLleno, zona: zona));
+    casillasEnviadas.add(casillas);
     cambiarJugador('ana', {'jugoRonda': true});
     return sala;
   }
@@ -115,8 +123,9 @@ Future<void> abrirPartidaCompartida(
   WidgetTester tester,
   ServicioPartidasFalso partidas, {
   Partida? partida,
+  Size tamano = const Size(1000, 2400),
 }) async {
-  usarTamanoDePantalla(tester, const Size(1000, 2400));
+  usarTamanoDePantalla(tester, tamano);
   await tester.pumpWidget(
     MaterialApp(
       home: TableroPage(
@@ -200,6 +209,12 @@ void main() {
         expect(partidas.tablerosEnviados, [
           [1, 2, 3, 4, 5, 6],
         ]);
+        final casillas = partidas.casillasEnviadas.single!;
+        expect(casillas, hasLength(49));
+        for (final (indice, (fila, columna)) in celdas.indexed) {
+          expect(casillas[(fila - 1) * 7 + columna - 1], indice + 1);
+        }
+        expect(casillas.where((casilla) => casilla != 0), hasLength(6));
         expect(botonFinalizar, findsNothing);
         expect(find.byKey(const Key('multi-esperando')), findsOneWidget);
         expect(find.text('Esperando a los demás jugadores...'), findsOneWidget);
@@ -239,6 +254,10 @@ void main() {
         expect(partidas.turnosAvisados, [
           (ronda: 1, tableroLleno: false, zona: null),
         ]);
+        final casillas = partidas.casillasEnviadas.single!;
+        expect(casillas, hasLength(49));
+        expect(casillas[3], isNonZero);
+        expect(casillas.where((casilla) => casilla != 0), hasLength(7));
         expect(esperandoRonda, findsOneWidget);
         expect(find.text('Esperando a los demás...'), findsOneWidget);
 
@@ -269,11 +288,8 @@ void main() {
           ronda: 1,
           dados: [2, 3],
         );
-        await abrirPartidaCompartida(
-          tester,
-          partidas,
-          partida: tableroDelMapaUnoConUnaCeldaLibre(),
-        );
+        final partida = tableroDelMapaUnoConUnaCeldaLibre();
+        await abrirPartidaCompartida(tester, partidas, partida: partida);
 
         expect(botonLanzar, findsNothing);
         expect(
@@ -284,11 +300,16 @@ void main() {
           findsOneWidget,
         );
 
+        final casillasAlSaltar = casillasDelTablero(partida.tablero);
         await tocar(tester, botonSaltar);
 
         expect(partidas.turnosAvisados, [
           (ronda: 1, tableroLleno: false, zona: null),
         ]);
+        expect(partidas.casillasEnviadas.single, casillasAlSaltar);
+        expect(casillasAlSaltar, hasLength(49));
+        expect(casillasAlSaltar.first, 0);
+        expect(casillasAlSaltar.skip(1), everyElement(inInclusiveRange(1, 6)));
         expect(esperandoRonda, findsOneWidget);
         expect(botonSaltar, findsNothing);
 
@@ -466,6 +487,175 @@ void main() {
           );
         }
       }
+    });
+  });
+
+  group('Widgets: tableros al terminar', () {
+    final seccion = find.byKey(const Key('multi-tableros'));
+
+    ServicioPartidasFalso partidaTerminada(
+      Map<String, int> puntos, {
+      Map<String, Object?>? tableros,
+    }) =>
+        ServicioPartidasFalso(
+          ronda: 8,
+          dados: [1, 3],
+          miTablero: [1, 2, 3, 4, 5, 6],
+          jugadores: [
+            for (final nombre in puntos.keys) jugadorEnPartida(nombre),
+          ],
+          puntos: puntos,
+        )..cambiarSala({
+          'terminada': true,
+          'ganadores': [puntos.keys.first],
+          'motivoFin': 'meta',
+          'tableros': ?tableros,
+        });
+
+    testWidgets(
+      'Muestra el tablero de cada jugador en el orden de la clasificación',
+      (tester) async {
+        final partidas = partidaTerminada(
+          {'ana': 14, 'luis': 27, 'eva': 9},
+          tableros: {
+            'ana': List.filled(49, 1),
+            'luis': List.filled(49, 2),
+            'eva': List.filled(49, 0),
+          },
+        );
+        await abrirPartidaCompartida(tester, partidas);
+
+        expect(seccion, findsOneWidget);
+        expect(find.text('Tableros'), findsOneWidget);
+        bool vaAntes(String primero, String segundo) {
+          final a = tester.getTopLeft(find.byKey(Key('tablero-de-$primero')));
+          final b = tester.getTopLeft(find.byKey(Key('tablero-de-$segundo')));
+          return a.dy < b.dy || (a.dy == b.dy && a.dx < b.dx);
+        }
+
+        expect(vaAntes('luis', 'ana'), isTrue);
+        expect(vaAntes('ana', 'eva'), isTrue);
+        expect(textoDe(tester, 'tablero-puntos-luis'), '27 pts');
+        expect(textoDe(tester, 'tablero-puntos-ana'), '14 pts');
+        expect(textoDe(tester, 'tablero-puntos-eva'), '9 pts');
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('tablero-de-ana')),
+            matching: find.text('ana (tú)'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('tablero-de-luis')),
+            matching: find.text('2'),
+          ),
+          findsNWidgets(49),
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('tablero-de-eva')),
+            matching: find.byType(Text),
+          ),
+          findsNWidgets(2),
+        );
+      },
+    );
+
+    testWidgets('Tocar un tablero abre el detalle con sus zonas', (
+      tester,
+    ) async {
+      final partidas = partidaTerminada(
+        {'ana': 14, 'luis': 27},
+        tableros: {'ana': List.filled(49, 1), 'luis': List.filled(49, 2)},
+      );
+      partidas.cambiarSala({
+        'zonas': {
+          '3': {'luis': 2, 'ana': 4},
+          '5': {'luis': 6},
+        },
+      });
+      await abrirPartidaCompartida(tester, partidas);
+      final regiones = {
+        for (final zona in mapaDos.crearTablero().regiones)
+          zona.id + 1: zona.tipo.nombre,
+      };
+
+      await tocar(tester, find.byKey(const Key('tablero-de-luis')));
+      await tester.pumpAndSettle();
+
+      final detalle = find.byKey(const Key('tablero-detalle'));
+      expect(detalle, findsOneWidget);
+      expect(
+        find.descendant(of: detalle, matching: find.text('27 pts')),
+        findsOneWidget,
+      );
+      expect(
+        textoDe(tester, 'tablero-zona-3'),
+        'Zona ${regiones[3]} 3 · ronda 2',
+      );
+      expect(
+        textoDe(tester, 'tablero-zona-5'),
+        'Zona ${regiones[5]} 5 · ronda 6',
+      );
+      expect(find.byKey(const Key('tablero-sin-zonas')), findsNothing);
+
+      await tocar(tester, find.byKey(const Key('tablero-cerrar')));
+      await tester.pumpAndSettle();
+      expect(detalle, findsNothing);
+    });
+
+    testWidgets('Sin tableros del servidor no hay sección de tableros', (
+      tester,
+    ) async {
+      final partidas = partidaTerminada({'ana': 14, 'luis': 27});
+      await abrirPartidaCompartida(tester, partidas);
+
+      expect(find.byKey(const Key('multi-fin')), findsOneWidget);
+      expect(seccion, findsNothing);
+      expect(find.text('Tableros'), findsNothing);
+    });
+
+    testWidgets('En 360x740 caben los tableros de 6 jugadores sin desbordar', (
+      tester,
+    ) async {
+      const puntos = {
+        'ana': 30,
+        'luis': 25,
+        'eva': 20,
+        'mariana_de_la_cruz': 15,
+        'pedro': 10,
+        'sofia': 5,
+      };
+      final partidas = partidaTerminada(
+        puntos,
+        tableros: {
+          for (final nombre in puntos.keys)
+            nombre: List.generate(49, (indice) => indice % 7),
+        },
+      );
+      await abrirPartidaCompartida(
+        tester,
+        partidas,
+        tamano: const Size(360, 740),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(seccion, findsOneWidget);
+      final ultimo = find.byKey(const Key('tablero-de-sofia'));
+      await tester.ensureVisible(ultimo);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      for (final nombre in puntos.keys) {
+        final tarjeta = tester.getRect(find.byKey(Key('tablero-de-$nombre')));
+        expect(tarjeta.left, greaterThanOrEqualTo(0));
+        expect(tarjeta.right, lessThanOrEqualTo(360));
+      }
+
+      await tocar(tester, ultimo);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('tablero-detalle')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

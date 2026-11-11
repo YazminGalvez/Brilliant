@@ -16,6 +16,7 @@ import 'package:frontend/partida_compartida.dart';
 import 'package:frontend/partidas.dart';
 import 'package:frontend/proveedor_autenticacion.dart';
 import 'package:frontend/seleccion_mapa.dart';
+import 'package:frontend/tablero_miniatura.dart';
 import 'package:frontend/vigilante_sesion.dart';
 
 Color colorDeZona(ColorZona color) => switch (color) {
@@ -233,7 +234,7 @@ class _TableroPageState extends State<TableroPage> {
     if (compartida == null || !_partida.inicializado) return;
     await compartida.enviarTablero([
       for (final valor in _partida.valoresIniciales) valor!,
-    ]);
+    ], casillas: casillasDelTablero(_partida.tablero));
   }
 
   bool get _preparando => _partida.estado == EstadoPartida.preparando;
@@ -319,7 +320,10 @@ class _TableroPageState extends State<TableroPage> {
       _partida.saltarTurno();
       _opcionAnclaSeleccionada = null;
     });
-    widget.compartida?.terminarTurno(tableroLleno: false);
+    widget.compartida?.terminarTurno(
+      tableroLleno: false,
+      casillas: casillasDelTablero(_partida.tablero),
+    );
   }
 
   void _confirmarMovimiento(int fila, int columna) {
@@ -333,6 +337,7 @@ class _TableroPageState extends State<TableroPage> {
     widget.compartida?.terminarTurno(
       tableroLleno: _partida.tablero.estaLleno,
       zona: _zonaCompletadaEn(fila, columna),
+      casillas: casillasDelTablero(_partida.tablero),
     );
   }
 
@@ -496,110 +501,72 @@ class _TableroPageState extends State<TableroPage> {
                       final tablero = Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 560),
-                          child: AspectRatio(
-                            aspectRatio: 1,
-                            child: GridView.builder(
-                              physics: const NeverScrollableScrollPhysics(),
-                              itemCount: 49,
-                              gridDelegate:
-                                  const SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: 7,
-                                  ),
-                              itemBuilder: (context, index) {
-                                final fila = index ~/ 7;
-                                final columna = index % 7;
-                                final color = _partida.mapa.colorEn(
+                          child: CuadriculaTablero(
+                            celda: (fila, columna) {
+                              final valor = _partida.tablero
+                                  .obtenerCelda(fila, columna)
+                                  .valor;
+                              final esDestinoValido = destinosValidos.contains((
+                                fila,
+                                columna,
+                              ));
+                              final esCeldaInicial = celdasIniciales.contains((
+                                fila,
+                                columna,
+                              ));
+
+                              return CeldaTablero(
+                                fondo: esDestinoValido
+                                    ? const Color(0xFFBBF7D0)
+                                    : colorDeZona(
+                                        _partida.mapa.colorEn(fila, columna),
+                                      ),
+                                borde: esDestinoValido
+                                    ? const Color(0xFF16A34A)
+                                    : esCeldaInicial
+                                    ? const Color(0xFF2563EB)
+                                    : CeldaTablero.bordeNormal,
+                                grosorBorde: esDestinoValido
+                                    ? 3
+                                    : esCeldaInicial
+                                    ? 2
+                                    : CeldaTablero.grosorNormal,
+                                claveToque: Key(
+                                  'cell-${fila + 1}-${columna + 1}',
+                                ),
+                                claveCaja: esDestinoValido
+                                    ? Key(
+                                        'valid-move-cell-${fila + 1}-${columna + 1}',
+                                      )
+                                    : null,
+                                alTocar: _accionDeCelda(
                                   fila,
                                   columna,
-                                );
-                                final valor = _partida.tablero
-                                    .obtenerCelda(fila, columna)
-                                    .valor;
-                                final esDestinoValido = destinosValidos
-                                    .contains((fila, columna));
-                                final esCeldaInicial = celdasIniciales.contains(
-                                  (fila, columna),
-                                );
-
-                                return Padding(
-                                  padding: const EdgeInsets.all(2),
-                                  child: Material(
-                                    color: esDestinoValido
-                                        ? const Color(0xFFBBF7D0)
-                                        : colorDeZona(color),
-                                    borderRadius: BorderRadius.circular(4),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: InkWell(
-                                      key: Key(
-                                        'cell-${fila + 1}-${columna + 1}',
-                                      ),
-                                      onTap: _accionDeCelda(
-                                        fila,
-                                        columna,
-                                        esCeldaInicial,
-                                      ),
-                                      child: Container(
-                                        decoration: BoxDecoration(
-                                          border: Border.all(
-                                            color: esDestinoValido
-                                                ? const Color(0xFF16A34A)
-                                                : esCeldaInicial
-                                                ? const Color(0xFF2563EB)
-                                                : const Color(0x663D5147),
-                                            width: esDestinoValido
-                                                ? 3
-                                                : esCeldaInicial
-                                                ? 2
-                                                : 0.7,
-                                          ),
+                                  esCeldaInicial,
+                                ),
+                                child: valor != null
+                                    ? TextoCelda(valor: valor)
+                                    : esDestinoValido
+                                    ? Icon(
+                                        Icons.add_circle,
+                                        key: Key(
+                                          'valid-move-marker-${fila + 1}-${columna + 1}',
                                         ),
-                                        alignment: Alignment.center,
-                                        key: esDestinoValido
-                                            ? Key(
-                                                'valid-move-cell-${fila + 1}-${columna + 1}',
-                                              )
-                                            : null,
-                                        child: valor == null
-                                            ? esDestinoValido
-                                                  ? Icon(
-                                                      Icons.add_circle,
-                                                      key: Key(
-                                                        'valid-move-marker-${fila + 1}-${columna + 1}',
-                                                      ),
-                                                      color: const Color(
-                                                        0xFF15803D,
-                                                      ),
-                                                      size: 16,
-                                                    )
-                                                  : esCeldaInicial
-                                                  ? const Text(
-                                                      '+',
-                                                      style: TextStyle(
-                                                        color: Color(
-                                                          0xFF1D4ED8,
-                                                        ),
-                                                        fontSize: 10,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                      ),
-                                                    )
-                                                  : null
-                                            : Text(
-                                                '$valor',
-                                                style: TextStyle(
-                                                  color: const Color(
-                                                    0xFF26332D,
-                                                  ),
-                                                  fontSize: 18,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
+                                        color: const Color(0xFF15803D),
+                                        size: 16,
+                                      )
+                                    : esCeldaInicial
+                                    ? const Text(
+                                        '+',
+                                        style: TextStyle(
+                                          color: Color(0xFF1D4ED8),
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      )
+                                    : null,
+                              );
+                            },
                           ),
                         ),
                       );
@@ -1262,6 +1229,7 @@ class _PanelFinPartida extends StatelessWidget {
             Text('Clasificación', style: tema.textTheme.titleSmall),
             const SizedBox(height: 4),
             _ListaDePuntos(compartida: compartida, estadoDe: (_) => null),
+            SeccionTableros(compartida: compartida),
             const SizedBox(height: 16),
             FilledButton(
               key: const Key('multi-volver-menu'),

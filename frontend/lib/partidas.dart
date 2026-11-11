@@ -91,6 +91,20 @@ class JugadorSala {
       Object.hash(nombre, listo, tableroListo, conectado, concedio, jugoRonda);
 }
 
+Map<String, List<int>> _tablerosValidos(Object? valor) {
+  if (valor is! Map) return const {};
+  return Map.unmodifiable({
+    for (final MapEntry(:key, value: casillas) in valor.entries)
+      if (key is String &&
+          casillas is List &&
+          casillas.length == 49 &&
+          casillas.every(
+            (casilla) => casilla is int && casilla >= 0 && casilla <= 6,
+          ))
+        key: List<int>.unmodifiable(casillas.cast<int>()),
+  });
+}
+
 class SalaPartida {
   const SalaPartida({
     required this.codigo,
@@ -108,6 +122,7 @@ class SalaPartida {
     required this.meta,
     required this.ganadores,
     required this.motivoFin,
+    this.tableros = const {},
   });
 
   static const motivoMeta = 'meta';
@@ -151,6 +166,7 @@ class SalaPartida {
       meta: meta,
       ganadores: _lista<String>(json, 'ganadores'),
       motivoFin: motivoFin as String?,
+      tableros: _tablerosValidos(json['tableros']),
     );
   }
 
@@ -169,6 +185,7 @@ class SalaPartida {
   final int meta;
   final List<String> ganadores;
   final String? motivoFin;
+  final Map<String, List<int>> tableros;
 
   @override
   bool operator ==(Object other) =>
@@ -187,7 +204,8 @@ class SalaPartida {
       _mapasIguales(other.puntos, puntos) &&
       other.meta == meta &&
       _listasIguales(other.ganadores, ganadores) &&
-      other.motivoFin == motivoFin;
+      other.motivoFin == motivoFin &&
+      _mapasIguales(other.tableros, tableros, _listasIguales);
 
   @override
   int get hashCode => Object.hash(codigo, mapa, ronda, comenzada, terminada);
@@ -234,22 +252,31 @@ class ServicioPartidas {
         cuerpo: {'listo': listo},
       );
 
-  Future<SalaPartida> enviarTablero(String codigo, List<int> numeros) =>
-      _pedirSala(
-        'POST',
-        '${_rutaDeSala(codigo)}/tablero',
-        cuerpo: {'numeros': numeros},
-      );
+  Future<SalaPartida> enviarTablero(
+    String codigo,
+    List<int> numeros, {
+    List<int>? casillas,
+  }) => _pedirSala(
+    'POST',
+    '${_rutaDeSala(codigo)}/tablero',
+    cuerpo: {'numeros': numeros, 'casillas': ?casillas},
+  );
 
   Future<SalaPartida> terminarTurno(
     String codigo,
     int ronda, {
     required bool tableroLleno,
     int? zona,
+    List<int>? casillas,
   }) => _pedirSala(
     'POST',
     '${_rutaDeSala(codigo)}/turno',
-    cuerpo: {'ronda': ronda, 'tableroLleno': tableroLleno, 'zona': zona},
+    cuerpo: {
+      'ronda': ronda,
+      'tableroLleno': tableroLleno,
+      'zona': zona,
+      'casillas': ?casillas,
+    },
   );
 
   Future<SalaPartida> conceder(String codigo) =>

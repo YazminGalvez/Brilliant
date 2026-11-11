@@ -139,6 +139,7 @@ class ServicioPartidasFalso extends ServicioPartidas {
     int ronda, {
     required bool tableroLleno,
     int? zona,
+    List<int>? casillas,
   }) async {
     turnosAvisados.add(ronda);
     _comprobarServidor();
