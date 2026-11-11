@@ -12,6 +12,7 @@ import 'package:frontend/inicio_sesion.dart';
 import 'package:frontend/lanzamiento_dados.dart';
 import 'package:frontend/panel_historial_lanzamientos.dart';
 import 'package:frontend/panel_historial_movimientos.dart';
+import 'package:frontend/panel_rivales.dart';
 import 'package:frontend/partida_compartida.dart';
 import 'package:frontend/partidas.dart';
 import 'package:frontend/proveedor_autenticacion.dart';
@@ -674,6 +675,10 @@ class _TableroPageState extends State<TableroPage> {
                         ),
                       ),
                   ],
+                  if (compartida != null &&
+                      compartida.sala.comenzada &&
+                      !compartida.terminada)
+                    PanelRivales(compartida: compartida),
                 ],
               ),
             ),

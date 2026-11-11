@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/main.dart';
 import 'package:frontend/partida_compartida.dart';
 import 'package:frontend/partidas.dart';
+import 'package:frontend/tablero_miniatura.dart';
 import 'package:juego_brilliant/mapa_cuatro.dart';
 import 'package:juego_brilliant/mapa_dos.dart';
 import 'package:juego_brilliant/mapa_uno.dart';
@@ -658,4 +659,226 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group('Widgets: tableros de los rivales', () {
+    final panel = find.byKey(const Key('multi-rivales'));
+    final hoja = find.byKey(const Key('rival-hoja'));
+
+    List<int> tableroCon(Map<int, int> numeros) => [
+      for (var indice = 0; indice < 49; indice++) numeros[indice] ?? 0,
+    ];
+
+    ServicioPartidasFalso partidaConRivales(
+      Map<String, int> puntos, {
+      bool conTableros = true,
+    }) =>
+        ServicioPartidasFalso(
+          ronda: 2,
+          dados: [1, 3],
+          miTablero: [1, 2, 3, 4, 5, 6],
+          jugadores: [
+            for (final nombre in puntos.keys) jugadorEnPartida(nombre),
+          ],
+          puntos: puntos,
+        )..cambiarSala({
+          if (conTableros)
+            'tableros': {
+              for (final nombre in puntos.keys) nombre: tableroCon({0: 5}),
+            },
+        });
+
+    Future<void> abrirRivales(WidgetTester tester) async {
+      await tocar(tester, find.text('Rivales'));
+      await tester.pumpAndSettle();
+    }
+
+    TableroMiniatura miniaturaDe(WidgetTester tester, String nombre) => tester
+        .widget<TableroMiniatura>(find.byKey(Key('rival-tablero-$nombre')));
+
+    testWidgets('Hay un chip con nombre y puntos por cada rival', (
+      tester,
+    ) async {
+      final partidas = partidaConRivales({'ana': 12, 'luis': 18, 'eva': 3});
+      await abrirPartidaCompartida(tester, partidas);
+
+      expect(panel, findsOneWidget);
+      expect(find.byKey(const Key('rival-luis')), findsNothing);
+      await abrirRivales(tester);
+
+      expect(textoDe(tester, 'rival-texto-luis'), 'luis · 18 pts');
+      expect(textoDe(tester, 'rival-texto-eva'), 'eva · 3 pts');
+      expect(find.byKey(const Key('rival-ana')), findsNothing);
+      expect(find.byKey(const Key('rival-tablero-luis')), findsNothing);
+    });
+
+    testWidgets(
+      'El tablero del rival cambia con la sala nueva y marca la casilla cambiada',
+      (tester) async {
+        final partidas = partidaConRivales({'ana': 0, 'luis': 0});
+        await abrirPartidaCompartida(tester, partidas);
+        await abrirRivales(tester);
+        await tocar(tester, find.byKey(const Key('rival-luis')));
+        await tester.pumpAndSettle();
+
+        expect(miniaturaDe(tester, 'luis').casillas, tableroCon({0: 5}));
+        expect(miniaturaDe(tester, 'luis').resaltadas, isEmpty);
+
+        partidas.cambiarSala({
+          'tableros': {
+            'ana': tableroCon({0: 5}),
+            'luis': tableroCon({0: 5, 10: 4}),
+          },
+        });
+        await esperarConsulta(tester);
+
+        expect(miniaturaDe(tester, 'luis').casillas, tableroCon({0: 5, 10: 4}));
+        expect(miniaturaDe(tester, 'luis').resaltadas, {(1, 3)});
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('rival-tablero-luis')),
+            matching: find.text('4'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('valid-move-marker-1-1')), findsNothing);
+        expect(miTurnoSigue(tester), isTrue);
+      },
+    );
+
+    testWidgets('Quien concedió o salió lo dice y su tablero se queda igual', (
+      tester,
+    ) async {
+      final partidas = partidaConRivales({
+        'ana': 0,
+        'luis': 7,
+        'eva': 4,
+        'pedro': 2,
+      });
+      await abrirPartidaCompartida(tester, partidas);
+      await abrirRivales(tester);
+      await tocar(tester, find.byKey(const Key('rival-eva')));
+      await tester.pumpAndSettle();
+
+      partidas
+        ..cambiarJugador('eva', {'concedio': true})
+        ..cambiarJugador('pedro', {'conectado': false})
+        ..cambiarSala({
+          'jugadores': [
+            for (final jugador in partidas.listaDeJugadores)
+              if (jugador['nombre'] != 'luis') jugador,
+          ],
+          'tableros': {
+            'ana': tableroCon({0: 5}),
+            'luis': tableroCon({1: 2}),
+            'eva': tableroCon({1: 2}),
+            'pedro': tableroCon({0: 5, 1: 2}),
+          },
+        });
+      await esperarConsulta(tester);
+
+      expect(textoDe(tester, 'rival-texto-eva'), 'eva · Concedió');
+      expect(textoDe(tester, 'rival-texto-luis'), 'luis · Salió');
+      expect(textoDe(tester, 'rival-texto-pedro'), 'pedro · 2 pts');
+      expect(miniaturaDe(tester, 'eva').casillas, tableroCon({0: 5}));
+      expect(miniaturaDe(tester, 'eva').resaltadas, isEmpty);
+
+      await tocar(tester, find.byKey(const Key('rival-luis')));
+      await tester.pumpAndSettle();
+      expect(miniaturaDe(tester, 'luis').casillas, tableroCon({0: 5}));
+
+      await tocar(tester, find.byKey(const Key('rival-pedro')));
+      await tester.pumpAndSettle();
+      expect(miniaturaDe(tester, 'pedro').casillas, tableroCon({0: 5, 1: 2}));
+    });
+
+    testWidgets('Sin tableros del servidor no aparece el panel de rivales', (
+      tester,
+    ) async {
+      final partidas = partidaConRivales({
+        'ana': 0,
+        'luis': 0,
+      }, conTableros: false);
+      await abrirPartidaCompartida(tester, partidas);
+
+      expect(miTurnoSigue(tester), isTrue);
+      expect(panel, findsNothing);
+      expect(find.text('Rivales'), findsNothing);
+    });
+
+    testWidgets('En la sala de espera no aparece el panel de rivales', (
+      tester,
+    ) async {
+      final partidas = partidaConRivales({'ana': 0, 'luis': 0})
+        ..cambiarSala({'comenzada': false, 'ronda': 0, 'dados': <int>[]});
+      await abrirPartidaCompartida(tester, partidas);
+
+      expect(panel, findsNothing);
+    });
+
+    testWidgets(
+      'En celular el tablero se abre en una hoja que se cierra al deslizar',
+      (tester) async {
+        final partidas = partidaConRivales({'ana': 0, 'luis': 9});
+        await abrirPartidaCompartida(
+          tester,
+          partidas,
+          tamano: const Size(360, 740),
+        );
+        await abrirRivales(tester);
+
+        await tocar(tester, find.byKey(const Key('rival-luis')));
+        await tester.pumpAndSettle();
+        expect(hoja, findsOneWidget);
+        expect(miniaturaDe(tester, 'luis').casillas, tableroCon({0: 5}));
+
+        partidas.cambiarSala({
+          'tableros': {
+            'ana': tableroCon({0: 5}),
+            'luis': tableroCon({0: 5, 48: 6}),
+          },
+        });
+        await esperarConsulta(tester);
+        expect(miniaturaDe(tester, 'luis').resaltadas, {(6, 6)});
+
+        await tester.drag(hoja, const Offset(0, 500));
+        await tester.pumpAndSettle();
+        expect(hoja, findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('En 360x740 caben los chips de 6 jugadores sin desbordar', (
+      tester,
+    ) async {
+      final partidas = partidaConRivales({
+        'ana': 30,
+        'luis': 25,
+        'eva': 20,
+        'mariana_de_la_cruz_gonzalez': 15,
+        'pedro': 10,
+        'sofia': 5,
+      });
+      await abrirPartidaCompartida(
+        tester,
+        partidas,
+        tamano: const Size(360, 740),
+      );
+      await abrirRivales(tester);
+
+      expect(tester.takeException(), isNull);
+      final chip = find.byKey(const Key('rival-mariana_de_la_cruz_gonzalez'));
+      await tester.ensureVisible(chip);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(chip).right, lessThanOrEqualTo(360));
+      expect(find.byKey(const Key('rival-sofia')), findsOneWidget);
+
+      await tocar(tester, chip);
+      await tester.pumpAndSettle();
+      expect(hoja, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }
+
+bool miTurnoSigue(WidgetTester tester) =>
+    find.byKey(const Key('multi-tu-turno')).evaluate().isNotEmpty;
