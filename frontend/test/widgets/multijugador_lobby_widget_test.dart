@@ -44,6 +44,7 @@ class ServicioPartidasFalso extends ServicioPartidas {
   Completer<void>? esperaAlUnirse;
 
   final partidasCreadas = <(int, int)>[];
+  final tiemposPedidos = <int>[];
   final codigosEnviados = <String>[];
   final cambiosDeListo = <bool>[];
   var consultas = 0;
@@ -83,11 +84,21 @@ class ServicioPartidasFalso extends ServicioPartidas {
   }
 
   @override
-  Future<SalaPartida> crear({required int mapa, required int jugadores}) async {
+  Future<SalaPartida> crear({
+    required int mapa,
+    required int jugadores,
+    int segundosTurno = 0,
+  }) async {
     partidasCreadas.add((mapa, jugadores));
+    tiemposPedidos.add(segundosTurno);
     final error = errorAlCrear;
     if (error != null) throw error;
-    datos = {...datos, 'mapa': mapa, 'capacidad': jugadores};
+    datos = {
+      ...datos,
+      'mapa': mapa,
+      'capacidad': jugadores,
+      'segundosTurno': segundosTurno,
+    };
     return sala;
   }
 
@@ -588,6 +599,144 @@ void main() {
 
       expect(find.byKey(const Key('sala-jugador-luis')), findsOneWidget);
       expect(find.byType(SalaEsperaPage), findsOneWidget);
+    });
+  });
+
+  group('Widgets: tiempo por turno', () {
+    bool marcado(WidgetTester tester, int segundos) => tester
+        .widget<ChoiceChip>(find.byKey(Key('crear-tiempo-$segundos')))
+        .selected;
+
+    Future<void> abrirEnCelular(WidgetTester tester, Widget pagina) async {
+      usarTamanoDePantalla(tester, const Size(360, 740));
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(1.3)),
+            child: child!,
+          ),
+          home: pagina,
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Crear partida empieza sin tiempo y explica la regla', (
+      tester,
+    ) async {
+      await abrirMultijugador(tester, ServicioPartidasFalso());
+      await tocar(tester, find.byKey(const Key('multi-crear')));
+
+      expect(find.text('Tiempo por turno'), findsOneWidget);
+      expect(marcado(tester, 0), isTrue);
+      expect(marcado(tester, 30), isFalse);
+      expect(marcado(tester, 60), isFalse);
+      expect(marcado(tester, 90), isFalse);
+      expect(find.text('Sin tiempo'), findsOneWidget);
+      expect(find.text('30 s'), findsOneWidget);
+      expect(find.text('60 s'), findsOneWidget);
+      expect(find.text('90 s'), findsOneWidget);
+      expect(
+        find.text('Si se acaba el tiempo, se salta tu turno'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Cambiar el tiempo deja marcada solo la última opción', (
+      tester,
+    ) async {
+      await abrirMultijugador(tester, ServicioPartidasFalso());
+      await tocar(tester, find.byKey(const Key('multi-crear')));
+
+      await tocar(tester, find.byKey(const Key('crear-tiempo-30')));
+      expect(marcado(tester, 30), isTrue);
+      expect(marcado(tester, 0), isFalse);
+
+      await tocar(tester, find.byKey(const Key('crear-tiempo-90')));
+      expect(marcado(tester, 90), isTrue);
+      expect(marcado(tester, 30), isFalse);
+      expect(marcado(tester, 0), isFalse);
+    });
+
+    testWidgets('Crear con 60 s lo envía y la sala lo muestra', (tester) async {
+      final partidas = ServicioPartidasFalso();
+      await abrirMultijugador(tester, partidas);
+      await tocar(tester, find.byKey(const Key('multi-crear')));
+
+      await tocar(tester, find.byKey(const Key('crear-tiempo-60')));
+      await tocar(tester, find.byKey(const Key('crear-confirmar')));
+
+      expect(partidas.tiemposPedidos, [60]);
+      expect(find.byType(SalaEsperaPage), findsOneWidget);
+      expect(textoDe(tester, 'sala-tiempo'), '60 s por turno');
+    });
+
+    testWidgets('Crear sin tocar el tiempo envía 0 y la sala dice Sin tiempo', (
+      tester,
+    ) async {
+      final partidas = ServicioPartidasFalso();
+      await abrirMultijugador(tester, partidas);
+      await tocar(tester, find.byKey(const Key('multi-crear')));
+
+      await tocar(tester, find.byKey(const Key('crear-confirmar')));
+
+      expect(partidas.tiemposPedidos, [0]);
+      expect(textoDe(tester, 'sala-tiempo'), 'Sin tiempo');
+    });
+
+    testWidgets('Un invitado ve en la sala la regla de 90 s', (tester) async {
+      final partidas = salaDeAnaConLuis(nombre: 'luis');
+      partidas.datos = {...partidas.datos, 'segundosTurno': 90};
+
+      await abrirSala(tester, partidas);
+
+      expect(textoDe(tester, 'sala-tiempo'), '90 s por turno');
+      expect(textoDe(tester, 'sala-mapa'), 'Mapa 2');
+      expect(textoDe(tester, 'sala-ocupacion'), '2 de 4 jugadores');
+    });
+
+    testWidgets('Una sala sin el campo de tiempo se muestra Sin tiempo', (
+      tester,
+    ) async {
+      final partidas = salaDeAnaConLuis();
+      partidas.datos = {...partidas.datos}..remove('segundosTurno');
+
+      await abrirSala(tester, partidas);
+
+      expect(textoDe(tester, 'sala-tiempo'), 'Sin tiempo');
+    });
+
+    testWidgets('Crear partida en 360x740 con texto al 130% no se desborda', (
+      tester,
+    ) async {
+      await abrirEnCelular(
+        tester,
+        CrearPartidaPage(partidas: ServicioPartidasFalso()),
+      );
+
+      await tocar(tester, find.byKey(const Key('crear-tiempo-90')));
+      await tester.ensureVisible(find.byKey(const Key('crear-confirmar')));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(marcado(tester, 90), isTrue);
+    });
+
+    testWidgets('La sala en 360x740 con texto al 130% no se desborda', (
+      tester,
+    ) async {
+      final partidas = salaDeAnaConLuis();
+      partidas.datos = {...partidas.datos, 'segundosTurno': 30};
+
+      await abrirEnCelular(
+        tester,
+        SalaEsperaPage(partidas: partidas, salaInicial: partidas.sala),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(textoDe(tester, 'sala-tiempo'), '30 s por turno');
     });
   });
 }

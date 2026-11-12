@@ -16,6 +16,8 @@ List<T> _lista<T>(Map<String, Object?> json, String nombre) {
   return List.unmodifiable(valor.cast<T>());
 }
 
+int _enteroOpcional(Object? valor) => valor is int && valor >= 0 ? valor : 0;
+
 Map<String, int> _numerosPorNombre(Object? valor) {
   if (valor is! Map<String, Object?>) throw _respuestaInesperada;
   return Map.unmodifiable({
@@ -55,6 +57,7 @@ class JugadorSala {
     required this.conectado,
     required this.concedio,
     required this.jugoRonda,
+    this.tiemposAgotados = 0,
   });
 
   factory JugadorSala.desdeJson(Object? json) {
@@ -66,6 +69,7 @@ class JugadorSala {
       conectado: _campo<bool>(json, 'conectado'),
       concedio: _campo<bool>(json, 'concedio'),
       jugoRonda: _campo<bool>(json, 'jugoRonda'),
+      tiemposAgotados: _enteroOpcional(json['tiemposAgotados']),
     );
   }
 
@@ -75,6 +79,7 @@ class JugadorSala {
   final bool conectado;
   final bool concedio;
   final bool jugoRonda;
+  final int tiemposAgotados;
 
   @override
   bool operator ==(Object other) =>
@@ -84,11 +89,19 @@ class JugadorSala {
       other.tableroListo == tableroListo &&
       other.conectado == conectado &&
       other.concedio == concedio &&
-      other.jugoRonda == jugoRonda;
+      other.jugoRonda == jugoRonda &&
+      other.tiemposAgotados == tiemposAgotados;
 
   @override
-  int get hashCode =>
-      Object.hash(nombre, listo, tableroListo, conectado, concedio, jugoRonda);
+  int get hashCode => Object.hash(
+    nombre,
+    listo,
+    tableroListo,
+    conectado,
+    concedio,
+    jugoRonda,
+    tiemposAgotados,
+  );
 }
 
 Map<String, List<int>> _tablerosValidos(Object? valor) {
@@ -123,6 +136,8 @@ class SalaPartida {
     required this.ganadores,
     required this.motivoFin,
     this.tableros = const {},
+    this.segundosTurno = 0,
+    this.segundosRestantes,
   });
 
   static const motivoMeta = 'meta';
@@ -167,6 +182,11 @@ class SalaPartida {
       ganadores: _lista<String>(json, 'ganadores'),
       motivoFin: motivoFin as String?,
       tableros: _tablerosValidos(json['tableros']),
+      segundosTurno: _enteroOpcional(json['segundosTurno']),
+      segundosRestantes: switch (json['segundosRestantes']) {
+        final int segundos when segundos >= 0 => segundos,
+        _ => null,
+      },
     );
   }
 
@@ -186,6 +206,11 @@ class SalaPartida {
   final List<String> ganadores;
   final String? motivoFin;
   final Map<String, List<int>> tableros;
+  final int segundosTurno;
+  final int? segundosRestantes;
+
+  String get reglaDeTiempo =>
+      segundosTurno > 0 ? '$segundosTurno s por turno' : 'Sin tiempo';
 
   @override
   bool operator ==(Object other) =>
@@ -205,7 +230,9 @@ class SalaPartida {
       other.meta == meta &&
       _listasIguales(other.ganadores, ganadores) &&
       other.motivoFin == motivoFin &&
-      _mapasIguales(other.tableros, tableros, _listasIguales);
+      _mapasIguales(other.tableros, tableros, _listasIguales) &&
+      other.segundosTurno == segundosTurno &&
+      other.segundosRestantes == segundosRestantes;
 
   @override
   int get hashCode => Object.hash(codigo, mapa, ronda, comenzada, terminada);
@@ -227,12 +254,19 @@ class ServicioPartidas {
     return null;
   }
 
-  Future<SalaPartida> crear({required int mapa, required int jugadores}) =>
-      _pedirSala(
-        'POST',
-        '/partidas',
-        cuerpo: {'mapa': mapa, 'jugadores': jugadores},
-      );
+  Future<SalaPartida> crear({
+    required int mapa,
+    required int jugadores,
+    int segundosTurno = 0,
+  }) => _pedirSala(
+    'POST',
+    '/partidas',
+    cuerpo: {
+      'mapa': mapa,
+      'jugadores': jugadores,
+      if (segundosTurno > 0) 'segundosTurno': segundosTurno,
+    },
+  );
 
   Future<SalaPartida> unirse(String codigo) =>
       _pedirSala('POST', '/partidas/unirse', cuerpo: {'codigo': codigo.trim()});

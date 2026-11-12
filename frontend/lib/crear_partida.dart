@@ -18,6 +18,7 @@ class CrearPartidaPage extends StatefulWidget {
       'No se pudo crear la partida. Inténtalo de nuevo.';
   static const minimoJugadores = 2;
   static const maximoJugadores = 6;
+  static const opcionesDeTiempo = [0, 30, 60, 90];
 
   final ServicioPartidas partidas;
   final List<Mapa?> mapas;
@@ -29,6 +30,7 @@ class CrearPartidaPage extends StatefulWidget {
 class _CrearPartidaPageState extends State<CrearPartidaPage> {
   late int? _mapa = widget.mapas.nonNulls.firstOrNull?.numero;
   int _jugadores = CrearPartidaPage.minimoJugadores;
+  int _segundosTurno = 0;
   bool _enviando = false;
   String? _error;
 
@@ -45,6 +47,7 @@ class _CrearPartidaPageState extends State<CrearPartidaPage> {
       final sala = await widget.partidas.crear(
         mapa: mapa,
         jugadores: _jugadores,
+        segundosTurno: _segundosTurno,
       );
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
@@ -121,6 +124,32 @@ class _CrearPartidaPageState extends State<CrearPartidaPage> {
                     : (_) => setState(() => _jugadores = cantidad),
               ),
           ],
+        ),
+        const SizedBox(height: 24),
+        Text('Tiempo por turno', style: tema.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final segundos in CrearPartidaPage.opcionesDeTiempo)
+              ChoiceChip(
+                key: Key('crear-tiempo-$segundos'),
+                label: Text(segundos == 0 ? 'Sin tiempo' : '$segundos s'),
+                selected: _segundosTurno == segundos,
+                onSelected: _enviando
+                    ? null
+                    : (_) => setState(() => _segundosTurno = segundos),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Si se acaba el tiempo, se salta tu turno',
+          key: const Key('crear-nota-tiempo'),
+          style: tema.textTheme.bodySmall?.copyWith(
+            color: colores.onSurfaceVariant,
+          ),
         ),
         if (error != null) ...[
           const SizedBox(height: 16),

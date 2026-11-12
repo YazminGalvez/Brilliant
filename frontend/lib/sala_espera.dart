@@ -277,6 +277,11 @@ class _SalaEsperaPageState extends State<SalaEsperaPage> {
           clave: const Key('sala-mapa'),
         ),
         _Dato(
+          icono: Icons.timer_outlined,
+          texto: sala.reglaDeTiempo,
+          clave: const Key('sala-tiempo'),
+        ),
+        _Dato(
           icono: Icons.star_outline,
           texto: 'Anfitrión: ${sala.anfitrion}',
           clave: const Key('sala-anfitrion'),

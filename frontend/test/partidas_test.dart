@@ -48,6 +48,59 @@ void main() {
       },
     );
 
+    Future<Object?> cuerpoAlCrearCon(int segundosTurno) async {
+      final peticiones = <http.Request>[];
+      final partidas = await partidasQueResponden(
+        (_) => respuestaJson(salaJson(), 201),
+        peticiones: peticiones,
+      );
+      await partidas.crear(mapa: 1, jugadores: 2, segundosTurno: segundosTurno);
+      return cuerpoDe(peticiones.single);
+    }
+
+    test('Crear sin tiempo no manda segundosTurno', () async {
+      expect(await cuerpoAlCrearCon(0), {'mapa': 1, 'jugadores': 2});
+    });
+
+    test('Crear con 30 s manda segundosTurno 30', () async {
+      expect(await cuerpoAlCrearCon(30), {
+        'mapa': 1,
+        'jugadores': 2,
+        'segundosTurno': 30,
+      });
+    });
+
+    test('Crear con 60 s manda segundosTurno 60', () async {
+      expect(await cuerpoAlCrearCon(60), {
+        'mapa': 1,
+        'jugadores': 2,
+        'segundosTurno': 60,
+      });
+    });
+
+    test('Crear con 90 s manda segundosTurno 90', () async {
+      expect(await cuerpoAlCrearCon(90), {
+        'mapa': 1,
+        'jugadores': 2,
+        'segundosTurno': 90,
+      });
+    });
+
+    test('Crear con tiempo acepta una respuesta vieja sin el campo', () async {
+      final partidas = await partidasQueResponden(
+        (_) => respuestaJson(salaJson()..remove('segundosTurno'), 201),
+      );
+
+      final sala = await partidas.crear(
+        mapa: 2,
+        jugadores: 4,
+        segundosTurno: 60,
+      );
+
+      expect(sala.segundosTurno, 0);
+      expect(sala.reglaDeTiempo, 'Sin tiempo');
+    });
+
     test('Unirse manda el código recortado', () async {
       final peticiones = <http.Request>[];
       final partidas = await partidasQueResponden(
@@ -138,6 +191,88 @@ void main() {
       expect(sala.meta, 26);
       expect(sala.ganadores, ['ana']);
       expect(sala.motivoFin, 'meta');
+    });
+
+    test('Lee el tiempo por turno, lo que queda y los tiempos agotados', () {
+      final sala = SalaPartida.desdeJson(
+        salaJson(
+          ronda: 2,
+          comenzada: true,
+          cambios: {
+            'segundosTurno': 60,
+            'segundosRestantes': 42,
+            'jugadores': [
+              {
+                'nombre': 'ana',
+                'listo': true,
+                'tableroListo': true,
+                'conectado': true,
+                'concedio': false,
+                'jugoRonda': false,
+                'tiemposAgotados': 2,
+              },
+              {
+                'nombre': 'luis',
+                'listo': true,
+                'tableroListo': true,
+                'conectado': true,
+                'concedio': false,
+                'jugoRonda': true,
+                'tiemposAgotados': 0,
+              },
+            ],
+          },
+        ),
+      );
+
+      expect(sala.segundosTurno, 60);
+      expect(sala.segundosRestantes, 42);
+      expect(sala.reglaDeTiempo, '60 s por turno');
+      expect(sala.jugadores.map((jugador) => jugador.tiemposAgotados), [2, 0]);
+    });
+
+    test('Una sala vieja sin campos de tiempo queda sin tiempo', () {
+      final sala = SalaPartida.desdeJson(salaJson());
+
+      expect(sala.segundosTurno, 0);
+      expect(sala.segundosRestantes, isNull);
+      expect(sala.reglaDeTiempo, 'Sin tiempo');
+      expect(sala.jugadores.map((jugador) => jugador.tiemposAgotados), [0, 0]);
+    });
+
+    test('Campos de tiempo nulos o con otro tipo se toman como ausentes', () {
+      final sala = SalaPartida.desdeJson(
+        salaJson(
+          cambios: {
+            'segundosTurno': '60',
+            'segundosRestantes': null,
+            'jugadores': [
+              {
+                'nombre': 'ana',
+                'listo': true,
+                'tableroListo': false,
+                'conectado': true,
+                'concedio': false,
+                'jugoRonda': false,
+                'tiemposAgotados': null,
+              },
+            ],
+          },
+        ),
+      );
+
+      expect(sala.segundosTurno, 0);
+      expect(sala.segundosRestantes, isNull);
+      expect(sala.jugadores.single.tiemposAgotados, 0);
+    });
+
+    test('Dos salas que solo cambian en el tiempo restante no son iguales', () {
+      SalaPartida conRestantes(int segundos) => SalaPartida.desdeJson(
+        salaJson(cambios: {'segundosTurno': 30, 'segundosRestantes': segundos}),
+      );
+
+      expect(conRestantes(20), conRestantes(20));
+      expect(conRestantes(20), isNot(conRestantes(19)));
     });
 
     test('Lee los tableros válidos de cada jugador', () {
