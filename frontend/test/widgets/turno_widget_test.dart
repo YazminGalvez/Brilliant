@@ -86,7 +86,7 @@ void main() {
     ) async {
       await abrirPartida(tester, partidaEnJuego(), random: DadosFijos([1, 2]));
       await lanzarDados(tester);
-      expect(destinosIluminados(tester), isEmpty);
+      expect(destinosIluminados(tester), {(1, 2), (1, 4)});
 
       await elegirAncla(tester, 1);
 
@@ -132,7 +132,7 @@ void main() {
 
         expect(opcionHabilitada(tester, 3), isTrue);
         expect(opcionHabilitada(tester, 4), isTrue);
-        expect(find.text('Elige un ancla'), findsOneWidget);
+        expect(find.byKey(const Key('elige-numero')), findsOneWidget);
       },
     );
 

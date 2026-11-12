@@ -64,8 +64,10 @@ class CeldaTablero extends StatelessWidget {
         child: InkWell(
           key: claveToque,
           onTap: alTocar,
-          child: Container(
+          child: AnimatedContainer(
             key: claveCaja,
+            duration: const Duration(milliseconds: 500),
+            curve: Curves.easeInOut,
             decoration: BoxDecoration(
               border: Border.all(color: borde, width: grosorBorde),
             ),

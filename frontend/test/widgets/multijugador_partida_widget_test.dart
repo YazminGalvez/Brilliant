@@ -308,10 +308,7 @@ void main() {
         await tirarDados(tester);
         expect(botonLanzar, findsNothing);
         expect(
-          find.text(
-            'No hay movimientos posibles con esta tirada. '
-            'Salta el turno.',
-          ),
+          find.text('No hay dónde colocar: salta el turno'),
           findsOneWidget,
         );
 
@@ -1068,8 +1065,30 @@ void pruebasDeUnaJugadaPorRonda() {
     final destinosIluminados = find.byWidgetPredicate(
       (widget) =>
           widget.key is ValueKey<String> &&
-          (widget.key! as ValueKey<String>).value.startsWith('valid-move-'),
+          ((widget.key! as ValueKey<String>).value.startsWith('valid-move-') ||
+              (widget.key! as ValueKey<String>).value.startsWith(
+                'other-move-',
+              )),
     );
+
+    testWidgets('Al tirar se iluminan los destinos sin elegir antes', (
+      tester,
+    ) async {
+      final partidas = ServicioPartidasFalso(
+        ronda: 1,
+        dados: [1, 3],
+        miTablero: [1, 2, 3, 4, 5, 6],
+      );
+      await abrirPartidaCompartida(tester, partidas);
+      expect(destinosIluminados, findsNothing);
+
+      await tirarDados(tester);
+
+      expect(find.byKey(const Key('valid-move-cell-1-4')), findsOneWidget);
+      await tocar(tester, find.byKey(const Key('cell-1-4')));
+      expect(partidas.turnosAvisados, hasLength(1));
+      expect(destinosIluminados, findsNothing);
+    });
 
     ServicioPartidasFalso rondaUno({List<Map<String, Object?>>? jugadores}) =>
         ServicioPartidasFalso(

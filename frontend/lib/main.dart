@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -19,6 +20,8 @@ import 'package:frontend/proveedor_autenticacion.dart';
 import 'package:frontend/seleccion_mapa.dart';
 import 'package:frontend/tablero_miniatura.dart';
 import 'package:frontend/vigilante_sesion.dart';
+
+const colorDestino = Color(0xFF15803D);
 
 Color colorDeZona(ColorZona color) => switch (color) {
   ColorZona.amarillo => const Color(0xFFFEF3C7),
@@ -116,10 +119,16 @@ class TableroPage extends StatefulWidget {
 class _TableroPageState extends State<TableroPage> {
   late final Partida _partida;
   OpcionAncla? _opcionAnclaSeleccionada;
+  final _pulso = ValueNotifier(false);
+  late final Timer _latido;
 
   @override
   void initState() {
     super.initState();
+    _latido = Timer.periodic(
+      const Duration(milliseconds: 1200),
+      (_) => _pulso.value = !_pulso.value,
+    );
     final compartida = widget.compartida;
     _partida =
         widget.partida ??
@@ -140,6 +149,8 @@ class _TableroPageState extends State<TableroPage> {
 
   @override
   void dispose() {
+    _latido.cancel();
+    _pulso.dispose();
     widget.compartida
       ?..removeListener(_alCambiarCompartida)
       ..detener();
@@ -190,10 +201,7 @@ class _TableroPageState extends State<TableroPage> {
       );
     }
     if (!_bloqueadoEnRonda && _partida.tiradaActual != null) {
-      return (
-        'Elige un número',
-        'Elige un ancla y luego toca una casilla verde.',
-      );
+      return ('Elige un número', 'Toca una casilla verde para colocar.');
     }
     if (compartida.jugueEstaRonda && compartida.esperandoALosDemas) {
       final faltan = compartida.faltanPorJugar;
@@ -303,15 +311,43 @@ class _TableroPageState extends State<TableroPage> {
     ];
   }
 
-  Set<(int, int)> get _destinosValidos {
-    final opcion = _opcionAnclaSeleccionada;
-    if (opcion == null || _partida.tiradaActual == null || _bloqueadoEnRonda) {
-      return const {};
+  List<OpcionAncla> get _opcionesConDestino {
+    if (_partida.tiradaActual == null || _bloqueadoEnRonda || _concedi) {
+      return const [];
     }
-    return {
+    return [
+      for (final opcion in _partida.opcionesAncla)
+        if (_partida.destinosValidos(opcion).isNotEmpty) opcion,
+    ];
+  }
+
+  OpcionAncla? get _opcionEnJuego {
+    final opciones = _opcionesConDestino;
+    final elegida = _opcionAnclaSeleccionada;
+    return opciones
+            .where(
+              (opcion) =>
+                  opcion.ancla == elegida?.ancla &&
+                  opcion.numeroAColocar == elegida?.numeroAColocar,
+            )
+            .firstOrNull ??
+        opciones.firstOrNull;
+  }
+
+  Set<(int, int)> _casillasDe(OpcionAncla? opcion) => {
+    if (opcion != null)
       for (final destino in _partida.destinosValidos(opcion))
         (destino.fila, destino.columna),
-    };
+  };
+
+  Set<(int, int)> get _destinosValidos => _casillasDe(_opcionEnJuego);
+
+  Set<(int, int)> get _destinosDeLaOtraOpcion {
+    final enJuego = _opcionEnJuego;
+    return {
+      for (final opcion in _opcionesConDestino)
+        if (opcion.ancla != enJuego?.ancla) ..._casillasDe(opcion),
+    }.difference(_destinosValidos);
   }
 
   void _iniciarPartida() {
@@ -368,7 +404,7 @@ class _TableroPageState extends State<TableroPage> {
   }
 
   void _confirmarMovimiento(int fila, int columna) {
-    final opcion = _opcionAnclaSeleccionada;
+    final opcion = _opcionEnJuego;
     if (opcion == null || !_destinosValidos.contains((fila, columna))) return;
 
     setState(() {
@@ -422,12 +458,17 @@ class _TableroPageState extends State<TableroPage> {
     });
   }
 
-  VoidCallback? _accionDeCelda(int fila, int columna, bool esCeldaInicial) {
+  VoidCallback? _accionDeCelda(
+    int fila,
+    int columna,
+    bool esCeldaInicial,
+    bool esDestino,
+  ) {
     if (_preparando) {
       if (_bloqueadoPorCompartida) return null;
       return esCeldaInicial ? () => _editarCeldaInicial(fila, columna) : null;
     }
-    if (_jugando && !esCeldaInicial && !_concedi && !_bloqueadoEnRonda) {
+    if (_jugando && esDestino) {
       return () => _confirmarMovimiento(fila, columna);
     }
     return null;
@@ -439,12 +480,15 @@ class _TableroPageState extends State<TableroPage> {
     final enCurso = !_preparando;
     final celdasIniciales = _celdasIniciales.toSet();
     final destinosValidos = _destinosValidos;
+    final destinosTenues = _destinosDeLaOtraOpcion;
+    final sinAnimaciones = MediaQuery.disableAnimationsOf(context);
     final estadoDeDados = _estadoDeDados;
     final panelDados = enCurso && !_concedi
         ? LanzamientoDados(
             opciones: _opcionesVisibles,
             puedeLanzar: compartida == null && _partida.puedeLanzar,
-            opcionSeleccionada: _opcionAnclaSeleccionada,
+            opcionSeleccionada: _opcionEnJuego,
+            elegirNumero: _opcionesConDestino.length > 1,
             onAnclaSeleccionada: _seleccionarOpcionAncla,
             onTirada: compartida == null ? _registrarTirada : null,
             puedeSaltarTurno: _partida.puedeSaltarTurno && !_bloqueadoEnRonda,
@@ -486,34 +530,44 @@ class _TableroPageState extends State<TableroPage> {
                         ),
                       ),
                       if (compartida == null)
-                        TextButton.icon(
-                          key: const Key('change-map-button'),
-                          onPressed: _cambiarDeMapa,
-                          icon: const Icon(Icons.map_outlined),
-                          label: const Text('Cambiar de mapa'),
+                        Flexible(
+                          child: TextButton.icon(
+                            key: const Key('change-map-button'),
+                            onPressed: _cambiarDeMapa,
+                            icon: const Icon(Icons.map_outlined),
+                            label: const Text(
+                              'Cambiar de mapa',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         )
                       else if (compartida.puedoConceder ||
                           compartida.concediendo)
-                        TextButton.icon(
-                          key: const Key('multi-conceder'),
-                          onPressed: compartida.concediendo
-                              ? null
-                              : _confirmarConceder,
-                          style: TextButton.styleFrom(
-                            foregroundColor: Theme.of(
-                              context,
-                            ).colorScheme.error,
+                        Flexible(
+                          child: TextButton.icon(
+                            key: const Key('multi-conceder'),
+                            onPressed: compartida.concediendo
+                                ? null
+                                : _confirmarConceder,
+                            style: TextButton.styleFrom(
+                              foregroundColor: Theme.of(
+                                context,
+                              ).colorScheme.error,
+                            ),
+                            icon: compartida.concediendo
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.flag_outlined),
+                            label: const Text(
+                              'Conceder partida',
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                          icon: compartida.concediendo
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.flag_outlined),
-                          label: const Text('Conceder partida'),
                         ),
                     ],
                   ),
@@ -584,45 +638,52 @@ class _TableroPageState extends State<TableroPage> {
                                 columna,
                               ));
 
-                              return CeldaTablero(
+                              final esTenue = destinosTenues.contains((
+                                fila,
+                                columna,
+                              ));
+                              final nombre = '${fila + 1}-${columna + 1}';
+
+                              CeldaTablero celda(bool pulso) => CeldaTablero(
                                 fondo: esDestinoValido
+                                    ? colorDestino
+                                    : esTenue
                                     ? const Color(0xFFBBF7D0)
                                     : colorDeZona(
                                         _partida.mapa.colorEn(fila, columna),
                                       ),
                                 borde: esDestinoValido
-                                    ? const Color(0xFF16A34A)
+                                    ? const Color(0xFF14532D)
+                                    : esTenue
+                                    ? colorDestino
                                     : esCeldaInicial
                                     ? const Color(0xFF2563EB)
                                     : CeldaTablero.bordeNormal,
                                 grosorBorde: esDestinoValido
-                                    ? 3
-                                    : esCeldaInicial
+                                    ? (pulso ? 5 : 3)
+                                    : esTenue || esCeldaInicial
                                     ? 2
                                     : CeldaTablero.grosorNormal,
-                                claveToque: Key(
-                                  'cell-${fila + 1}-${columna + 1}',
-                                ),
+                                claveToque: Key('cell-$nombre'),
                                 claveCaja: esDestinoValido
-                                    ? Key(
-                                        'valid-move-cell-${fila + 1}-${columna + 1}',
-                                      )
+                                    ? Key('valid-move-cell-$nombre')
+                                    : esTenue
+                                    ? Key('other-move-cell-$nombre')
                                     : null,
                                 alTocar: _accionDeCelda(
                                   fila,
                                   columna,
                                   esCeldaInicial,
+                                  esDestinoValido,
                                 ),
                                 child: valor != null
                                     ? TextoCelda(valor: valor)
                                     : esDestinoValido
                                     ? Icon(
                                         Icons.add_circle,
-                                        key: Key(
-                                          'valid-move-marker-${fila + 1}-${columna + 1}',
-                                        ),
-                                        color: const Color(0xFF15803D),
-                                        size: 16,
+                                        key: Key('valid-move-marker-$nombre'),
+                                        color: Colors.white,
+                                        size: 18,
                                       )
                                     : esCeldaInicial
                                     ? const Text(
@@ -634,6 +695,14 @@ class _TableroPageState extends State<TableroPage> {
                                         ),
                                       )
                                     : null,
+                              );
+
+                              if (!esDestinoValido || sinAnimaciones) {
+                                return celda(false);
+                              }
+                              return ValueListenableBuilder(
+                                valueListenable: _pulso,
+                                builder: (_, pulso, _) => celda(pulso),
                               );
                             },
                           ),

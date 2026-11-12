@@ -19,6 +19,7 @@ class LanzamientoDados extends StatefulWidget {
     this.alRevelarDados,
     this.estado,
     this.ayuda,
+    this.elegirNumero = false,
     super.key,
   });
 
@@ -35,6 +36,7 @@ class LanzamientoDados extends StatefulWidget {
   final VoidCallback? alRevelarDados;
   final String? estado;
   final String? ayuda;
+  final bool elegirNumero;
 
   @override
   State<LanzamientoDados> createState() => _LanzamientoDadosState();
@@ -192,11 +194,11 @@ class _LanzamientoDadosState extends State<LanzamientoDados>
               ],
             ),
             const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
               children: [
                 for (var index = 0; index < resultados.length; index++) ...[
-                  if (index > 0) const SizedBox(width: 8),
                   Semantics(
                     label:
                         'Dado ${index + 1}: ${resultados[index] ?? "sin lanzar"}',
@@ -226,25 +228,26 @@ class _LanzamientoDadosState extends State<LanzamientoDados>
                     label: const Text('Lanzar dados'),
                   ),
                 if (mostrarSaltarTurno)
-                  OutlinedButton(
+                  FilledButton.icon(
                     key: const Key('skip-turn-button'),
                     onPressed: widget.onSaltarTurno,
-                    child: const Text('Saltar turno'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFB45309),
+                      minimumSize: const Size(160, 48),
+                    ),
+                    icon: const Icon(Icons.skip_next),
+                    label: const Text('Saltar turno'),
                   ),
               ],
             ),
             if (mostrarSaltarTurno) ...[
               const SizedBox(height: 8),
               Text(
-                dadosDelServidor == null
-                    ? 'No hay movimientos posibles con esta tirada. '
-                          'Salta el turno para volver a lanzar.'
-                    : 'No hay movimientos posibles con esta tirada. '
-                          'Salta el turno.',
+                'No hay dónde colocar: salta el turno',
                 key: const Key('no-moves-message'),
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  color: const Color(0xFF92400E),
                 ),
               ),
             ],
@@ -259,6 +262,7 @@ class _LanzamientoDadosState extends State<LanzamientoDados>
             : _PanelOpcionesAncla(
                 opciones: opciones,
                 seleccionada: widget.opcionSeleccionada,
+                elegirNumero: widget.elegirNumero,
                 onSeleccionar: _seleccionarOpcion,
               );
 
@@ -282,11 +286,13 @@ class _PanelOpcionesAncla extends StatelessWidget {
   const _PanelOpcionesAncla({
     required this.opciones,
     required this.seleccionada,
+    required this.elegirNumero,
     required this.onSeleccionar,
   });
 
   final List<OpcionAncla> opciones;
   final OpcionAncla? seleccionada;
+  final bool elegirNumero;
   final ValueChanged<OpcionAncla> onSeleccionar;
 
   @override
@@ -301,10 +307,13 @@ class _PanelOpcionesAncla extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              seleccionada == null &&
-                      opciones.every((opcion) => !opcion.puedeSeleccionarse)
+              elegirNumero
+                  ? 'Elige qué número colocar'
+                  : seleccionada == null &&
+                        opciones.every((opcion) => !opcion.puedeSeleccionarse)
                   ? 'Lanza los dados para elegir otra ancla'
                   : 'Elige un ancla',
+              key: elegirNumero ? const Key('elige-numero') : null,
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),

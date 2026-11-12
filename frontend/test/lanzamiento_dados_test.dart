@@ -72,13 +72,7 @@ void main() {
 
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('skip-turn-button')), findsOneWidget);
-    expect(
-      find.text(
-        'No hay movimientos posibles con esta tirada. '
-        'Salta el turno para volver a lanzar.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('No hay dónde colocar: salta el turno'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('skip-turn-button')));
     await tester.pump();
@@ -87,9 +81,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  FilledButton botonLanzar(WidgetTester tester) => tester.widget<FilledButton>(
-    find.byKey(const Key('roll-dice-button')),
-  );
+  FilledButton botonLanzar(WidgetTester tester) =>
+      tester.widget<FilledButton>(find.byKey(const Key('roll-dice-button')));
 
   testWidgets('deshabilita lanzar mientras se puede saltar el turno', (
     tester,
@@ -116,10 +109,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tiradas, 0);
-    expect(
-      find.textContaining('Salta el turno para volver a lanzar'),
-      findsOneWidget,
-    );
+    expect(find.text('No hay dónde colocar: salta el turno'), findsOneWidget);
   });
 
   testWidgets('lanza una vez si no se puede saltar el turno', (tester) async {
@@ -127,9 +117,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: LanzamientoDados(onTirada: (_) => tiradas++),
-        ),
+        home: Scaffold(body: LanzamientoDados(onTirada: (_) => tiradas++)),
       ),
     );
 

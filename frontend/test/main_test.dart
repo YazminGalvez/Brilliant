@@ -111,7 +111,7 @@ void main() {
       expect(find.byKey(const Key('roll-dice-button')), findsOneWidget);
       expect(
         tester.widget<InkWell>(find.byKey(const Key('cell-1-1'))).onTap,
-        isNotNull,
+        isNull,
       );
       expect(
         tester.widget<InkWell>(find.byKey(const Key('cell-1-3'))).onTap,
