@@ -216,7 +216,13 @@ Future<void> esperarConsulta(WidgetTester tester) async {
 String textoDe(WidgetTester tester, String clave) =>
     tester.widget<Text>(find.byKey(Key(clave))).data!;
 
+Future<void> tirarDados(WidgetTester tester) async {
+  await tocar(tester, find.byKey(const Key('multi-tirar-dados')));
+  await tester.pumpAndSettle();
+}
+
 Future<void> moverAlPrimerDestino(WidgetTester tester) async {
+  await tirarDados(tester);
   await elegirAncla(tester, 1);
   await tocarDestino(tester, 1, 4);
 }
@@ -408,6 +414,8 @@ void main() {
 
         expect(find.byType(TableroPage), findsOneWidget);
         expect(textoDe(tester, 'multi-ronda'), 'Ronda 2');
+        expect(find.text('Dado 1: ?'), findsOneWidget);
+        await tirarDados(tester);
         expect(find.text('Dado 1: 4'), findsOneWidget);
         expect(miTurno, findsOneWidget);
         final celdas = mapaDos.celdasIniciales;

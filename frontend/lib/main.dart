@@ -161,17 +161,47 @@ class _TableroPageState extends State<TableroPage> {
   void _sincronizarRonda(PartidaCompartida compartida) {
     final ronda = compartida.sala.ronda;
     if (ronda > 0 && _partida.puedeIniciar) _partida.iniciar();
+  }
 
-    final dados = compartida.resultado;
-    if (dados == null ||
-        !compartida.puedoJugarRonda ||
-        ronda <= _rondaRegistrada ||
-        !_partida.puedeLanzar) {
+  bool get _dadosPorTirar {
+    final compartida = widget.compartida;
+    return compartida != null &&
+        compartida.resultado != null &&
+        compartida.puedoJugarRonda &&
+        compartida.sala.ronda > _rondaRegistrada &&
+        _partida.puedeLanzar;
+  }
+
+  void _revelarDados() {
+    final compartida = widget.compartida;
+    final dados = compartida?.resultado;
+    if (!mounted || compartida == null || dados == null || !_dadosPorTirar) {
       return;
     }
-    _partida.registrarTirada(dados);
-    _rondaRegistrada = ronda;
-    _opcionAnclaSeleccionada = null;
+    setState(() {
+      _partida.registrarTirada(dados);
+      _rondaRegistrada = compartida.sala.ronda;
+      _opcionAnclaSeleccionada = null;
+    });
+  }
+
+  (String, String?)? get _estadoDeDados {
+    final compartida = widget.compartida;
+    if (compartida == null) return null;
+    if (_dadosPorTirar) {
+      return (
+        'Tu turno: tira los dados',
+        'Toca «Tirar dados» para ver los números de esta ronda.',
+      );
+    }
+    if (compartida.puedoJugarRonda && _partida.tiradaActual != null) {
+      return (
+        'Elige un número',
+        'Elige un ancla y luego toca una casilla verde.',
+      );
+    }
+    if (compartida.esperandoALosDemas) return ('Esperando a los demás', null);
+    return null;
   }
 
   Future<void> _confirmarConceder() async {
@@ -399,6 +429,26 @@ class _TableroPageState extends State<TableroPage> {
     final enCurso = !_preparando;
     final celdasIniciales = _celdasIniciales.toSet();
     final destinosValidos = _destinosValidos;
+    final estadoDeDados = _estadoDeDados;
+    final panelDados = enCurso && !_concedi
+        ? LanzamientoDados(
+            opciones: _opcionesVisibles,
+            puedeLanzar: compartida == null && _partida.puedeLanzar,
+            opcionSeleccionada: _opcionAnclaSeleccionada,
+            onAnclaSeleccionada: _seleccionarOpcionAncla,
+            onTirada: compartida == null ? _registrarTirada : null,
+            puedeSaltarTurno: _partida.puedeSaltarTurno,
+            onSaltarTurno: _saltarTurno,
+            random: widget.random,
+            dadosDelServidor: compartida?.resultado,
+            ocultarDados: _dadosPorTirar,
+            alRevelarDados: _revelarDados,
+            estado: estadoDeDados?.$1,
+            ayuda: estadoDeDados?.$2,
+          )
+        : null;
+    final dadosArriba =
+        compartida != null && MediaQuery.sizeOf(context).width < 700;
 
     return Scaffold(
       body: SafeArea(
@@ -413,11 +463,15 @@ class _TableroPageState extends State<TableroPage> {
                   Row(
                     children: [
                       const Expanded(
-                        child: Text(
-                          'Brilliant',
-                          style: TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w700,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'Brilliant',
+                            style: TextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
@@ -481,6 +535,10 @@ class _TableroPageState extends State<TableroPage> {
                   if (compartida != null && compartida.sinConexion) ...[
                     const SizedBox(height: 12),
                     const _FranjaSinConexion(),
+                  ],
+                  if (dadosArriba && panelDados != null) ...[
+                    const SizedBox(height: 12),
+                    panelDados,
                   ],
                   if (enCurso) ...[
                     const SizedBox(height: 12),
@@ -571,22 +629,6 @@ class _TableroPageState extends State<TableroPage> {
                           ),
                         ),
                       );
-                      final panelDados = enCurso && !_concedi
-                          ? LanzamientoDados(
-                              opciones: _opcionesVisibles,
-                              puedeLanzar:
-                                  compartida == null && _partida.puedeLanzar,
-                              opcionSeleccionada: _opcionAnclaSeleccionada,
-                              onAnclaSeleccionada: _seleccionarOpcionAncla,
-                              onTirada: compartida == null
-                                  ? _registrarTirada
-                                  : null,
-                              puedeSaltarTurno: _partida.puedeSaltarTurno,
-                              onSaltarTurno: _saltarTurno,
-                              random: widget.random,
-                              dadosDelServidor: compartida?.resultado,
-                            )
-                          : null;
                       final panelHistorial = enCurso
                           ? PanelHistorialLanzamientos(
                               historial: _partida.historialLanzamientos,
@@ -610,8 +652,10 @@ class _TableroPageState extends State<TableroPage> {
                               child: Column(
                                 children: [
                                   tablero,
-                                  const SizedBox(height: 16),
-                                  panelDados,
+                                  if (compartida == null) ...[
+                                    const SizedBox(height: 16),
+                                    panelDados,
+                                  ],
                                 ],
                               ),
                             ),
@@ -620,6 +664,10 @@ class _TableroPageState extends State<TableroPage> {
                               width: 300,
                               child: Column(
                                 children: [
+                                  if (compartida != null) ...[
+                                    panelDados,
+                                    const SizedBox(height: 16),
+                                  ],
                                   panelHistorial,
                                   const SizedBox(height: 16),
                                   panelMovimientos,
@@ -633,7 +681,7 @@ class _TableroPageState extends State<TableroPage> {
                       return Column(
                         children: [
                           tablero,
-                          if (panelDados != null) ...[
+                          if (panelDados != null && !dadosArriba) ...[
                             const SizedBox(height: 16),
                             panelDados,
                           ],

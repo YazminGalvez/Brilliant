@@ -156,6 +156,11 @@ Future<void> mover(
   await tocarDestino(tester, fila, columna);
 }
 
+Future<void> tirarDados(WidgetTester tester) async {
+  await tocar(tester, find.byKey(const Key('multi-tirar-dados')));
+  await tester.pumpAndSettle();
+}
+
 String textoDe(WidgetTester tester, String clave) =>
     tester.widget<Text>(find.byKey(Key(clave))).data!;
 
@@ -244,6 +249,7 @@ void main() {
         );
         await abrirPartidaCompartida(tester, partidas);
 
+        await tirarDados(tester);
         expect(textoDe(tester, 'multi-ronda'), 'Ronda 1');
         expect(find.text('Dado 1: 1'), findsOneWidget);
         expect(find.text('Dado 2: 3'), findsOneWidget);
@@ -265,6 +271,7 @@ void main() {
         partidas.nuevaRonda(2, [3, 6]);
         await esperarConsulta(tester);
 
+        await tirarDados(tester);
         expect(textoDe(tester, 'multi-ronda'), 'Ronda 2');
         expect(find.text('Dado 1: 3'), findsOneWidget);
         expect(find.text('Dado 2: 6'), findsOneWidget);
@@ -292,6 +299,7 @@ void main() {
         final partida = tableroDelMapaUnoConUnaCeldaLibre();
         await abrirPartidaCompartida(tester, partidas, partida: partida);
 
+        await tirarDados(tester);
         expect(botonLanzar, findsNothing);
         expect(
           find.text(
@@ -318,6 +326,7 @@ void main() {
         await esperarConsulta(tester);
         expect(miTurno, findsOneWidget);
 
+        await tirarDados(tester);
         await mover(tester, 1, 1, 1);
 
         expect(partidas.turnosAvisados.last, (
@@ -370,6 +379,7 @@ void main() {
         expect(fondoDe('luis'), isNull);
         expect(fondoDe('eva'), isNull);
 
+        await tirarDados(tester);
         await elegirAncla(tester, 2);
         await tocar(tester, primerDestinoValido);
         expect(partidas.turnosAvisados, hasLength(1));
@@ -660,6 +670,8 @@ void main() {
     });
   });
 
+  pruebasDeTirarDados();
+
   group('Widgets: tableros de los rivales', () {
     final panel = find.byKey(const Key('multi-rivales'));
     final hoja = find.byKey(const Key('rival-hoja'));
@@ -882,3 +894,160 @@ void main() {
 
 bool miTurnoSigue(WidgetTester tester) =>
     find.byKey(const Key('multi-tu-turno')).evaluate().isNotEmpty;
+
+void pruebasDeTirarDados() {
+  group('Widgets: tirar los dados en multijugador', () {
+    final tirar = find.byKey(const Key('multi-tirar-dados'));
+    final estado = find.byKey(const Key('dados-estado'));
+
+    ServicioPartidasFalso rondaUno({bool yaJugo = false}) =>
+        ServicioPartidasFalso(
+          ronda: 1,
+          dados: [1, 3],
+          miTablero: [1, 2, 3, 4, 5, 6],
+          jugadores: [
+            jugadorEnPartida('ana', jugoRonda: yaJugo),
+            jugadorEnPartida('luis'),
+          ],
+        );
+
+    void comprobarVisibleSinScroll(WidgetTester tester, Size pantalla) {
+      expect(tirar, findsOneWidget);
+      final rect = tester.getRect(tirar);
+      expect(rect.top, greaterThanOrEqualTo(0));
+      expect(rect.bottom, lessThanOrEqualTo(pantalla.height));
+      expect(rect.height, greaterThanOrEqualTo(48));
+    }
+
+    testWidgets('A 360x740 el botón de tirar se ve sin hacer scroll', (
+      tester,
+    ) async {
+      await abrirPartidaCompartida(
+        tester,
+        rondaUno(),
+        tamano: const Size(360, 740),
+      );
+
+      expect(
+        tester.getRect(find.textContaining('Dado 2:')).bottom,
+        lessThanOrEqualTo(740),
+      );
+      comprobarVisibleSinScroll(tester, const Size(360, 740));
+      expect(textoDe(tester, 'dados-estado'), 'Tu turno: tira los dados');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('A 1200x1000 el botón de tirar se ve sin hacer scroll', (
+      tester,
+    ) async {
+      await abrirPartidaCompartida(
+        tester,
+        rondaUno(),
+        tamano: const Size(1200, 1000),
+      );
+
+      comprobarVisibleSinScroll(tester, const Size(1200, 1000));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Antes de tirar los dados del servidor están ocultos', (
+      tester,
+    ) async {
+      await abrirPartidaCompartida(tester, rondaUno());
+
+      expect(find.text('Dado 1: ?'), findsOneWidget);
+      expect(find.text('Dado 2: ?'), findsOneWidget);
+      expect(find.byKey(const Key('die-face-1')), findsNothing);
+      expect(find.byKey(const Key('die-face-3')), findsNothing);
+      expect(find.byKey(const Key('anchor-option-1')), findsNothing);
+      expect(find.byKey(const Key('valid-move-marker-1-4')), findsNothing);
+    });
+
+    testWidgets(
+      'Al tirar se ven los dados del servidor y se habilitan las opciones',
+      (tester) async {
+        final partidas = rondaUno();
+        await abrirPartidaCompartida(tester, partidas);
+
+        await tester.tap(tirar);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          tester.widget<FilledButton>(tirar).onPressed,
+          isNull,
+          reason: 'mientras anima no se puede volver a tirar',
+        );
+        expect(find.byKey(const Key('anchor-option-1')), findsNothing);
+        await tester.pumpAndSettle();
+
+        expect(tirar, findsNothing);
+        expect(find.text('Dado 1: 1'), findsOneWidget);
+        expect(find.text('Dado 2: 3'), findsOneWidget);
+        expect(textoDe(tester, 'dados-estado'), 'Elige un número');
+        expect(
+          tester
+              .widget<OutlinedButton>(find.byKey(const Key('anchor-option-1')))
+              .onPressed,
+          isNotNull,
+        );
+
+        await mover(tester, 1, 1, 4);
+        expect(partidas.turnosAvisados, hasLength(1));
+        expect(textoDe(tester, 'dados-estado'), 'Esperando a los demás');
+        expect(tirar, findsNothing);
+
+        partidas.nuevaRonda(2, [3, 6]);
+        await esperarConsulta(tester);
+        expect(tirar, findsOneWidget);
+        expect(find.text('Dado 1: ?'), findsOneWidget);
+      },
+    );
+
+    testWidgets('Si ya jugó la ronda no aparece el botón de tirar', (
+      tester,
+    ) async {
+      await abrirPartidaCompartida(tester, rondaUno(yaJugo: true));
+
+      expect(tirar, findsNothing);
+      expect(find.text('Dado 1: 1'), findsOneWidget);
+      expect(textoDe(tester, 'dados-estado'), 'Esperando a los demás');
+    });
+
+    testWidgets('Al terminar la partida no aparece el botón de tirar', (
+      tester,
+    ) async {
+      final partidas = rondaUno()
+        ..cambiarSala({
+          'terminada': true,
+          'ganadores': ['luis'],
+          'motivoFin': 'meta',
+        });
+      await abrirPartidaCompartida(tester, partidas);
+
+      expect(tirar, findsNothing);
+      expect(estado, findsNothing);
+    });
+
+    testWidgets('Si concedió no aparece el botón de tirar', (tester) async {
+      final partidas = rondaUno()..cambiarJugador('ana', {'concedio': true});
+      await abrirPartidaCompartida(tester, partidas);
+
+      expect(tirar, findsNothing);
+    });
+
+    testWidgets('El juego individual sigue lanzando los dados él mismo', (
+      tester,
+    ) async {
+      usarTamanoDePantalla(tester, const Size(360, 740));
+      await tester.pumpWidget(
+        MaterialApp(home: TableroPage(partida: partidaEnJuegoMapaCuatro())),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tirar, findsNothing);
+      expect(estado, findsNothing);
+      await tocar(tester, find.byKey(const Key('roll-dice-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('anchor-options-panel')), findsOneWidget);
+    });
+  });
+}
