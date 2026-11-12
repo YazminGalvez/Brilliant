@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/autenticacion.dart';
 import 'package:frontend/main.dart';
 import 'package:frontend/partida_compartida.dart';
 import 'package:frontend/partidas.dart';
@@ -59,6 +60,8 @@ class ServicioPartidasFalso extends ServicioPartidas {
   final tablerosEnviados = <List<int>>[];
   final turnosAvisados = <TurnoAvisado>[];
   final casillasEnviadas = <List<int>?>[];
+  var servidorRecuerdaMiTurno = true;
+  ErrorAutenticacion? errorAlAvisar;
 
   SalaPartida get sala => SalaPartida.desdeJson(datos);
 
@@ -112,6 +115,9 @@ class ServicioPartidasFalso extends ServicioPartidas {
   }) async {
     turnosAvisados.add((ronda: ronda, tableroLleno: tableroLleno, zona: zona));
     casillasEnviadas.add(casillas);
+    final error = errorAlAvisar;
+    if (error != null) throw error;
+    if (!servidorRecuerdaMiTurno) return sala;
     cambiarJugador('ana', {'jugoRonda': true});
     return sala;
   }
@@ -671,6 +677,7 @@ void main() {
   });
 
   pruebasDeTirarDados();
+  pruebasDeUnaJugadaPorRonda();
 
   group('Widgets: tableros de los rivales', () {
     final panel = find.byKey(const Key('multi-rivales'));
@@ -992,7 +999,10 @@ void pruebasDeTirarDados() {
 
         await mover(tester, 1, 1, 4);
         expect(partidas.turnosAvisados, hasLength(1));
-        expect(textoDe(tester, 'dados-estado'), 'Esperando a los demás');
+        expect(
+          textoDe(tester, 'dados-estado'),
+          'Ya jugaste. Esperando a: luis',
+        );
         expect(tirar, findsNothing);
 
         partidas.nuevaRonda(2, [3, 6]);
@@ -1009,7 +1019,7 @@ void pruebasDeTirarDados() {
 
       expect(tirar, findsNothing);
       expect(find.text('Dado 1: 1'), findsOneWidget);
-      expect(textoDe(tester, 'dados-estado'), 'Esperando a los demás');
+      expect(textoDe(tester, 'dados-estado'), 'Ya jugaste. Esperando a: luis');
     });
 
     testWidgets('Al terminar la partida no aparece el botón de tirar', (
@@ -1048,6 +1058,227 @@ void pruebasDeTirarDados() {
       await tocar(tester, find.byKey(const Key('roll-dice-button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('anchor-options-panel')), findsOneWidget);
+    });
+  });
+}
+
+void pruebasDeUnaJugadaPorRonda() {
+  group('Widgets: una sola jugada por ronda', () {
+    final tirar = find.byKey(const Key('multi-tirar-dados'));
+    final destinosIluminados = find.byWidgetPredicate(
+      (widget) =>
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith('valid-move-'),
+    );
+
+    ServicioPartidasFalso rondaUno({List<Map<String, Object?>>? jugadores}) =>
+        ServicioPartidasFalso(
+          ronda: 1,
+          dados: [1, 3],
+          miTablero: [1, 2, 3, 4, 5, 6],
+          jugadores: jugadores,
+        );
+
+    void comprobarBloqueado(WidgetTester tester) {
+      for (final celda
+          in find
+              .byWidgetPredicate(
+                (widget) =>
+                    widget is InkWell &&
+                    widget.key is ValueKey<String> &&
+                    (widget.key! as ValueKey<String>).value.startsWith('cell-'),
+              )
+              .evaluate()) {
+        expect(
+          (celda.widget as InkWell).onTap,
+          isNull,
+          reason: '${celda.widget.key} no debe responder',
+        );
+      }
+      expect(destinosIluminados, findsNothing);
+      expect(find.byKey(const Key('skip-turn-button')), findsNothing);
+      expect(tirar, findsNothing);
+    }
+
+    testWidgets('Después de colocar, tocar otra celda no hace nada', (
+      tester,
+    ) async {
+      final partidas = rondaUno();
+      await abrirPartidaCompartida(tester, partidas);
+      await tirarDados(tester);
+
+      await mover(tester, 1, 1, 4);
+      comprobarBloqueado(tester);
+      final numeros = find.byType(TextoCelda).evaluate().length;
+
+      for (final celda in ['cell-1-5', 'cell-2-4', 'cell-7-7']) {
+        await tester.tap(find.byKey(Key(celda)), warnIfMissed: false);
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(TextoCelda), findsNWidgets(numeros));
+      expect(partidas.turnosAvisados, hasLength(1));
+    });
+
+    testWidgets('Saltar turno bloquea el tablero igual que colocar', (
+      tester,
+    ) async {
+      final partidas = ServicioPartidasFalso(mapa: 1, ronda: 1, dados: [2, 3]);
+      await abrirPartidaCompartida(
+        tester,
+        partidas,
+        partida: tableroDelMapaUnoConUnaCeldaLibre(),
+      );
+      await tirarDados(tester);
+
+      await tocar(tester, find.byKey(const Key('skip-turn-button')));
+
+      comprobarBloqueado(tester);
+      expect(partidas.turnosAvisados, hasLength(1));
+    });
+
+    testWidgets(
+      'Con una respuesta vieja del servidor en la misma ronda sigue bloqueado',
+      (tester) async {
+        final partidas = rondaUno()..servidorRecuerdaMiTurno = false;
+        await abrirPartidaCompartida(tester, partidas);
+        await tirarDados(tester);
+
+        await mover(tester, 1, 1, 4);
+        await esperarConsulta(tester);
+        await esperarConsulta(tester);
+
+        comprobarBloqueado(tester);
+        expect(partidas.turnosAvisados, hasLength(1));
+      },
+    );
+
+    testWidgets('Si el aviso falla sigue bloqueado y se reintenta', (
+      tester,
+    ) async {
+      final partidas = rondaUno()
+        ..errorAlAvisar = const ErrorAutenticacion(
+          'No se pudo conectar con el servidor.',
+        );
+      await abrirPartidaCompartida(tester, partidas);
+      await tirarDados(tester);
+
+      await mover(tester, 1, 1, 4);
+      comprobarBloqueado(tester);
+      await esperarConsulta(tester);
+      await esperarConsulta(tester);
+
+      expect(partidas.turnosAvisados.length, greaterThan(1));
+      comprobarBloqueado(tester);
+
+      partidas.errorAlAvisar = null;
+      await esperarConsulta(tester);
+      await esperarConsulta(tester);
+      comprobarBloqueado(tester);
+    });
+
+    testWidgets('Una sala vieja de la ronda anterior no desbloquea', (
+      tester,
+    ) async {
+      final partidas = rondaUno();
+      await abrirPartidaCompartida(tester, partidas);
+      await tirarDados(tester);
+      await mover(tester, 1, 1, 4);
+      partidas.nuevaRonda(2, [3, 6]);
+      await esperarConsulta(tester);
+      await tirarDados(tester);
+      await mover(tester, 6, 7, 4);
+
+      partidas.nuevaRonda(1, [1, 3]);
+      await esperarConsulta(tester);
+
+      comprobarBloqueado(tester);
+      expect(partidas.turnosAvisados, hasLength(2));
+    });
+
+    testWidgets(
+      'Al avanzar la ronda se desbloquea y vuelve el botón de tirar',
+      (tester) async {
+        final partidas = rondaUno();
+        await abrirPartidaCompartida(tester, partidas);
+        await tirarDados(tester);
+        await mover(tester, 1, 1, 4);
+        comprobarBloqueado(tester);
+
+        partidas.nuevaRonda(2, [3, 6]);
+        await esperarConsulta(tester);
+
+        expect(tirar, findsOneWidget);
+        await tirarDados(tester);
+        expect(
+          tester
+              .widget<OutlinedButton>(find.byKey(const Key('anchor-option-3')))
+              .onPressed,
+          isNotNull,
+        );
+        await elegirAncla(tester, 3);
+        expect(destinosIluminados, findsWidgets);
+      },
+    );
+
+    testWidgets('El aviso dice a quién se espera y cuántos han jugado', (
+      tester,
+    ) async {
+      final partidas = rondaUno(
+        jugadores: [
+          jugadorEnPartida('ana'),
+          jugadorEnPartida('luis', jugoRonda: true),
+          jugadorEnPartida('eva'),
+          jugadorEnPartida('mario'),
+          {...jugadorEnPartida('pedro'), 'conectado': false},
+          jugadorEnPartida('sofia', concedio: true),
+        ],
+      );
+      await abrirPartidaCompartida(tester, partidas);
+      await tirarDados(tester);
+
+      await mover(tester, 1, 1, 4);
+
+      expect(
+        textoDe(tester, 'dados-estado'),
+        'Ya jugaste. Esperando a: eva, mario',
+      );
+      expect(textoDe(tester, 'dados-ayuda'), '2 de 4 han jugado');
+
+      partidas.cambiarJugador('eva', {'jugoRonda': true});
+      await esperarConsulta(tester);
+      expect(textoDe(tester, 'dados-estado'), 'Ya jugaste. Esperando a: mario');
+      expect(textoDe(tester, 'dados-ayuda'), '3 de 4 han jugado');
+    });
+
+    testWidgets('En 360x740 el aviso de espera cabe sin desbordar', (
+      tester,
+    ) async {
+      final partidas = rondaUno(
+        jugadores: [
+          jugadorEnPartida('ana'),
+          jugadorEnPartida('luis'),
+          jugadorEnPartida('eva'),
+          jugadorEnPartida('mariana_de_la_cruz_gonzalez'),
+          jugadorEnPartida('pedro'),
+          jugadorEnPartida('sofia'),
+        ],
+      );
+      await abrirPartidaCompartida(
+        tester,
+        partidas,
+        tamano: const Size(360, 740),
+      );
+      await tirarDados(tester);
+      await elegirAncla(tester, 1);
+      await tocarDestino(tester, 1, 4);
+
+      expect(tester.takeException(), isNull);
+      final estado = find.byKey(const Key('dados-estado'));
+      await tester.ensureVisible(estado);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(estado).right, lessThanOrEqualTo(360));
+      expect(textoDe(tester, 'dados-ayuda'), '1 de 6 han jugado');
+      expect(tester.takeException(), isNull);
     });
   });
 }

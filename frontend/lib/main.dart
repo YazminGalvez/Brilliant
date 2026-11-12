@@ -116,7 +116,6 @@ class TableroPage extends StatefulWidget {
 class _TableroPageState extends State<TableroPage> {
   late final Partida _partida;
   OpcionAncla? _opcionAnclaSeleccionada;
-  int _rondaRegistrada = 0;
 
   @override
   void initState() {
@@ -163,24 +162,20 @@ class _TableroPageState extends State<TableroPage> {
     if (ronda > 0 && _partida.puedeIniciar) _partida.iniciar();
   }
 
-  bool get _dadosPorTirar {
+  bool get _dadosPorTirar =>
+      (widget.compartida?.puedoTirarDados ?? false) && _partida.puedeLanzar;
+
+  bool get _bloqueadoEnRonda {
     final compartida = widget.compartida;
-    return compartida != null &&
-        compartida.resultado != null &&
-        compartida.puedoJugarRonda &&
-        compartida.sala.ronda > _rondaRegistrada &&
-        _partida.puedeLanzar;
+    return compartida != null && !compartida.puedoColocar;
   }
 
   void _revelarDados() {
-    final compartida = widget.compartida;
-    final dados = compartida?.resultado;
-    if (!mounted || compartida == null || dados == null || !_dadosPorTirar) {
-      return;
-    }
+    if (!mounted || !_dadosPorTirar) return;
+    final dados = widget.compartida?.tomarDados();
+    if (dados == null) return;
     setState(() {
       _partida.registrarTirada(dados);
-      _rondaRegistrada = compartida.sala.ronda;
       _opcionAnclaSeleccionada = null;
     });
   }
@@ -194,10 +189,20 @@ class _TableroPageState extends State<TableroPage> {
         'Toca «Tirar dados» para ver los números de esta ronda.',
       );
     }
-    if (compartida.puedoJugarRonda && _partida.tiradaActual != null) {
+    if (!_bloqueadoEnRonda && _partida.tiradaActual != null) {
       return (
         'Elige un número',
         'Elige un ancla y luego toca una casilla verde.',
+      );
+    }
+    if (compartida.jugueEstaRonda && compartida.esperandoALosDemas) {
+      final faltan = compartida.faltanPorJugar;
+      final (:jugaron, :total) = compartida.progresoDeRonda;
+      return (
+        faltan.isEmpty
+            ? 'Ya jugaste. Esperando la ronda nueva'
+            : 'Ya jugaste. Esperando a: ${faltan.join(', ')}',
+        '$jugaron de $total han jugado',
       );
     }
     if (compartida.esperandoALosDemas) return ('Esperando a los demás', null);
@@ -277,7 +282,9 @@ class _TableroPageState extends State<TableroPage> {
   ];
 
   List<OpcionAncla> get _opcionesVisibles {
-    if (_partida.tiradaActual != null) return _partida.opcionesAncla;
+    if (_partida.tiradaActual != null && !_bloqueadoEnRonda) {
+      return _partida.opcionesAncla;
+    }
 
     final ultima = _partida.historialLanzamientos.ultima;
     if (ultima == null || !_jugando) return const [];
@@ -298,7 +305,9 @@ class _TableroPageState extends State<TableroPage> {
 
   Set<(int, int)> get _destinosValidos {
     final opcion = _opcionAnclaSeleccionada;
-    if (opcion == null || _partida.tiradaActual == null) return const {};
+    if (opcion == null || _partida.tiradaActual == null || _bloqueadoEnRonda) {
+      return const {};
+    }
     return {
       for (final destino in _partida.destinosValidos(opcion))
         (destino.fila, destino.columna),
@@ -338,14 +347,15 @@ class _TableroPageState extends State<TableroPage> {
 
   void _seleccionarOpcionAncla(OpcionAncla? opcion) {
     setState(() {
-      _opcionAnclaSeleccionada = opcion != null && opcion.puedeSeleccionarse
+      _opcionAnclaSeleccionada =
+          opcion != null && opcion.puedeSeleccionarse && !_bloqueadoEnRonda
           ? opcion
           : null;
     });
   }
 
   void _saltarTurno() {
-    if (!_partida.puedeSaltarTurno || _concedi) return;
+    if (!_partida.puedeSaltarTurno || _concedi || _bloqueadoEnRonda) return;
 
     setState(() {
       _partida.saltarTurno();
@@ -417,7 +427,7 @@ class _TableroPageState extends State<TableroPage> {
       if (_bloqueadoPorCompartida) return null;
       return esCeldaInicial ? () => _editarCeldaInicial(fila, columna) : null;
     }
-    if (_jugando && !esCeldaInicial && !_concedi) {
+    if (_jugando && !esCeldaInicial && !_concedi && !_bloqueadoEnRonda) {
       return () => _confirmarMovimiento(fila, columna);
     }
     return null;
@@ -437,7 +447,7 @@ class _TableroPageState extends State<TableroPage> {
             opcionSeleccionada: _opcionAnclaSeleccionada,
             onAnclaSeleccionada: _seleccionarOpcionAncla,
             onTirada: compartida == null ? _registrarTirada : null,
-            puedeSaltarTurno: _partida.puedeSaltarTurno,
+            puedeSaltarTurno: _partida.puedeSaltarTurno && !_bloqueadoEnRonda,
             onSaltarTurno: _saltarTurno,
             random: widget.random,
             dadosDelServidor: compartida?.resultado,

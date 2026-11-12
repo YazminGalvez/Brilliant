@@ -78,6 +78,7 @@ class PartidaCompartida extends ChangeNotifier {
   ErrorAutenticacion? _error;
 
   int _rondaAvisada = 0;
+  int _rondaDeMisDados = 0;
   AvisoTurno? _avisoPendiente;
   bool _avisando = false;
   bool _miTableroLleno = false;
@@ -189,21 +190,59 @@ class PartidaCompartida extends ChangeNotifier {
   List<int>? get resultado =>
       _sala.ronda > 0 && _sala.dados.length == 2 ? _sala.dados : null;
 
-  bool get puedoJugarRonda {
+  bool _rondaLibre(int ronda) {
     final jugador = yo;
-    final ronda = _sala.ronda;
     return !_cerrada &&
         _sala.comenzada &&
         !_sala.terminada &&
-        resultado != null &&
         jugador != null &&
         !jugador.concedio &&
         !_concedi &&
-        !jugador.jugoRonda &&
         !_miTableroLleno &&
         _rondaAvisada < ronda &&
-        _avisoPendiente?.ronda != ronda;
+        _avisoPendiente == null;
   }
+
+  bool get puedoJugarRonda =>
+      resultado != null && _rondaLibre(_sala.ronda) && !(yo?.jugoRonda ?? true);
+
+  bool get puedoTirarDados => puedoJugarRonda && _sala.ronda > _rondaDeMisDados;
+
+  List<int>? tomarDados() {
+    final dados = resultado;
+    if (!puedoTirarDados || dados == null) return null;
+    _rondaDeMisDados = _sala.ronda;
+    return dados;
+  }
+
+  bool get puedoColocar =>
+      _rondaDeMisDados >= _sala.ronda &&
+      _rondaLibre(_rondaDeMisDados) &&
+      !(_sala.ronda == _rondaDeMisDados && (yo?.jugoRonda ?? false));
+
+  bool get jugueEstaRonda =>
+      _sala.ronda > 0 &&
+      (_avisoPendiente != null ||
+          _rondaAvisada >= _sala.ronda ||
+          (yo?.jugoRonda ?? false));
+
+  List<String> get faltanPorJugar => [
+    for (final jugador in _jugadoresActivos)
+      if (jugador.nombre != miNombre && !jugador.jugoRonda) jugador.nombre,
+  ];
+
+  ({int jugaron, int total}) get progresoDeRonda {
+    final total = _jugadoresActivos.length;
+    final faltan = faltanPorJugar.length + (jugueEstaRonda ? 0 : 1);
+    return (jugaron: total - faltan, total: total);
+  }
+
+  List<JugadorSala> get _jugadoresActivos => [
+    for (final jugador in _sala.jugadores)
+      if (!jugador.concedio &&
+          (jugador.conectado || jugador.nombre == miNombre))
+        jugador,
+  ];
 
   bool get esperandoALosDemas =>
       !_cerrada &&
@@ -306,16 +345,21 @@ class PartidaCompartida extends ChangeNotifier {
     int? zona,
     List<int>? casillas,
   }) {
-    if (!puedoJugarRonda) return;
+    final ronda = puedoColocar
+        ? _rondaDeMisDados
+        : puedoJugarRonda
+        ? _sala.ronda
+        : null;
+    if (ronda == null) return;
 
     _avisoPendiente = AvisoTurno(
-      ronda: _sala.ronda,
+      ronda: ronda,
       tableroLleno: tableroLleno,
       zona: zona,
       casillas: _casillasPermitidas(casillas),
     );
     _miTableroLleno = _miTableroLleno || tableroLleno;
-    if (zona != null) _misZonas.putIfAbsent(zona, () => _sala.ronda);
+    if (zona != null) _misZonas.putIfAbsent(zona, () => ronda);
     notifyListeners();
     _enviarAviso();
   }

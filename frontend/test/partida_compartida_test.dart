@@ -1326,4 +1326,102 @@ void main() {
       },
     );
   });
+
+  group('Una jugada por ronda', () {
+    test('Tomar los dados deja colocar una sola vez en la ronda', () async {
+      final compartida = compartidaCon(rondaDeAnaYLuis(1));
+
+      expect(compartida.tomarDados(), [3, 5]);
+      expect(compartida.tomarDados(), isNull);
+      expect(compartida.puedoColocar, isTrue);
+
+      compartida.terminarTurno(tableroLleno: false);
+      expect(compartida.puedoColocar, isFalse);
+      expect(compartida.puedoTirarDados, isFalse);
+      compartida.terminarTurno(tableroLleno: false);
+      await pumpEventQueue();
+
+      expect(partidas.turnosAvisados, hasLength(1));
+      expect(compartida.puedoColocar, isFalse);
+    });
+
+    test('Una respuesta con la misma ronda no desbloquea', () async {
+      partidas.alTerminarTurno = (_) => rondaDeAnaYLuis(1);
+      final compartida = compartidaCon(rondaDeAnaYLuis(1));
+      compartida.tomarDados();
+
+      compartida.terminarTurno(tableroLleno: false);
+      await pumpEventQueue();
+
+      expect(compartida.puedoColocar, isFalse);
+      expect(compartida.puedoTirarDados, isFalse);
+      expect(compartida.jugueEstaRonda, isTrue);
+    });
+
+    test('Si el aviso falla sigue bloqueado', () async {
+      partidas.alTerminarTurno = (_) => throw errorDeConexion;
+      final compartida = compartidaCon(rondaDeAnaYLuis(1));
+      compartida.tomarDados();
+
+      compartida.terminarTurno(tableroLleno: false);
+      await pumpEventQueue();
+
+      expect(compartida.avisoPendiente?.ronda, 1);
+      expect(compartida.puedoColocar, isFalse);
+      expect(compartida.puedoTirarDados, isFalse);
+    });
+
+    testWidgets(
+      'Si llega una sala vieja antes de colocar, el aviso va con la ronda de los dados',
+      (tester) async {
+        final compartida = PartidaCompartida(
+          partidas: partidas,
+          salaInicial: rondaDeAnaYLuis(2),
+          intervalo: const Duration(seconds: 1),
+        )..iniciar();
+        compartida.tomarDados();
+        partidas.alConsultar = (_) => rondaDeAnaYLuis(1);
+        await tester.pump(const Duration(seconds: 1));
+        expect(compartida.sala.ronda, 1);
+
+        compartida.terminarTurno(tableroLleno: false);
+        await tester.pump();
+
+        expect(partidas.turnosAvisados.single.ronda, 2);
+        expect(compartida.puedoColocar, isFalse);
+        compartida.dispose();
+      },
+    );
+
+    test('Al llegar una ronda mayor se puede volver a tirar', () async {
+      final compartida = compartidaCon(rondaDeAnaYLuis(1));
+      compartida.tomarDados();
+      partidas.alTerminarTurno = (aviso) => rondaDeAnaYLuis(aviso.ronda + 1);
+
+      compartida.terminarTurno(tableroLleno: false);
+      await pumpEventQueue();
+
+      expect(compartida.puedoTirarDados, isTrue);
+      expect(compartida.puedoColocar, isFalse);
+    });
+
+    test('Faltan quienes no jugaron, sin los que concedieron ni salieron', () {
+      final compartida = compartidaCon(
+        salaConJugadores([
+          jugador('ana', tableroListo: true),
+          jugador('luis', tableroListo: true, jugoRonda: true),
+          jugador('eva', tableroListo: true),
+          {...jugador('pedro', tableroListo: true), 'conectado': false},
+          jugador('sofia', tableroListo: true, concedio: true),
+        ], ronda: 1),
+      );
+
+      expect(compartida.faltanPorJugar, ['eva']);
+      expect(compartida.progresoDeRonda, (jugaron: 1, total: 3));
+
+      compartida.tomarDados();
+      compartida.terminarTurno(tableroLleno: false);
+      expect(compartida.progresoDeRonda, (jugaron: 2, total: 3));
+    });
+  });
 }
