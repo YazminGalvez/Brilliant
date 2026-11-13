@@ -131,6 +131,14 @@ class Partida {
     _tiradaActual = null;
   }
 
+  void perderTurnoPorTiempo() {
+    _exigirEstado(EstadoPartida.jugando);
+    final tirada = _tiradaActual;
+    if (tirada == null) return;
+    historialMovimientos.registrarSaltoTurno(numeroTirada: tirada.numeroTirada);
+    _tiradaActual = null;
+  }
+
   void colocar(OpcionAncla opcion, int fila, int columna) {
     _exigirEstado(EstadoPartida.jugando);
     final tirada = _tiradaActual;

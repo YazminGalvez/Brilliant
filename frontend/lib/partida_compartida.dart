@@ -7,6 +7,7 @@ import 'package:juego_brilliant/puntos_multijugador.dart';
 import 'package:juego_brilliant/tablero.dart';
 import 'package:frontend/autenticacion.dart';
 import 'package:frontend/partidas.dart';
+import 'package:frontend/reloj_turno.dart';
 import 'package:frontend/vigilante_sala.dart';
 
 Mapa? mapaDeLaSala(SalaPartida sala) {
@@ -45,7 +46,9 @@ class PartidaCompartida extends ChangeNotifier {
     required SalaPartida salaInicial,
     Duration intervalo = const Duration(seconds: 2),
     this.esperaReintento = const Duration(seconds: 2),
+    this.avisoSonoro = const AvisoSonoro(),
   }) : _sala = salaInicial {
+    _tiemposAgotadosVistos = yo?.tiemposAgotados ?? 0;
     _vigilante = VigilanteSala(
       partidas: partidas,
       codigo: salaInicial.codigo,
@@ -70,7 +73,25 @@ class PartidaCompartida extends ChangeNotifier {
 
   final ServicioPartidas partidas;
   final Duration esperaReintento;
+  final AvisoSonoro avisoSonoro;
   late final VigilanteSala _vigilante;
+
+  final reloj = ValueNotifier<int?>(null);
+  Timer? _tic;
+  int _rondaDelAvisoSonoro = 0;
+  int _tiemposAgotadosVistos = 0;
+  int _rondaDelSalto = 0;
+  bool _saltoPorAvisar = false;
+
+  bool get relojCorriendo => _tic != null;
+
+  bool get seAcaboMiTiempo => reloj.value == 0 && !jugueEstaRonda;
+
+  bool tomarAvisoDeSalto() {
+    final hay = _saltoPorAvisar;
+    _saltoPorAvisar = false;
+    return hay;
+  }
 
   SalaPartida _sala;
   bool _cerrada = false;
@@ -199,6 +220,7 @@ class PartidaCompartida extends ChangeNotifier {
         !jugador.concedio &&
         !_concedi &&
         !_miTableroLleno &&
+        reloj.value != 0 &&
         _rondaAvisada < ronda &&
         _avisoPendiente == null;
   }
@@ -253,13 +275,59 @@ class PartidaCompartida extends ChangeNotifier {
       !puedoJugarRonda;
 
   void iniciar() {
-    if (!_cerrada) _vigilante.iniciar();
+    if (_cerrada) return;
+    _vigilante.iniciar();
+    _ajustarReloj(_sala.segundosRestantes);
   }
 
   void detener() {
     _vigilante.detener();
     _reintento?.cancel();
     _reintento = null;
+    _ajustarReloj(null);
+  }
+
+  bool get _relojAplica =>
+      activa &&
+      !_cerrada &&
+      !concedi &&
+      _sala.segundosTurno > 0 &&
+      _sala.comenzada &&
+      !_sala.terminada &&
+      _sala.ronda > 0;
+
+  void _ajustarReloj(int? segundos) {
+    _tic?.cancel();
+    _tic = null;
+    if (segundos == null || !_relojAplica) {
+      reloj.value = null;
+      return;
+    }
+    _ponerReloj(segundos);
+    if (segundos > 0) {
+      _tic = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => _ponerReloj((reloj.value ?? 0) - 1),
+      );
+    }
+  }
+
+  void _ponerReloj(int segundos) {
+    final antes = reloj.value;
+    final valor = segundos < 0 ? 0 : segundos;
+    reloj.value = valor;
+    if (valor == 0) {
+      _tic?.cancel();
+      _tic = null;
+    }
+    if (valor > 0 &&
+        valor <= segundosDeAviso &&
+        !jugueEstaRonda &&
+        _rondaDelAvisoSonoro < _sala.ronda) {
+      _rondaDelAvisoSonoro = _sala.ronda;
+      avisoSonoro.tiempoPorAcabar();
+    }
+    if ((antes == 0) != (valor == 0)) notifyListeners();
   }
 
   Future<bool> enviarTablero(List<int> numeros, {List<int>? casillas}) async {
@@ -437,7 +505,8 @@ class PartidaCompartida extends ChangeNotifier {
     _reintento = null;
   }
 
-  void _alResponder() {
+  void _alResponder(SalaPartida sala) {
+    if (sala.ronda == _sala.ronda) _ajustarReloj(sala.segundosRestantes);
     final avisaba = sinConexion;
     _fallosSeguidos = 0;
     if (_avisoPendiente != null && _reintento != null) _enviarAviso();
@@ -468,12 +537,22 @@ class PartidaCompartida extends ChangeNotifier {
       _confirmarAviso();
     }
     if (sala.terminada) detener();
+    final agotados = yo?.tiemposAgotados ?? 0;
+    if (agotados > _tiemposAgotadosVistos) {
+      _tiemposAgotadosVistos = agotados;
+      if (_rondaDelSalto < sala.ronda) {
+        _rondaDelSalto = sala.ronda;
+        _saltoPorAvisar = true;
+      }
+    }
+    _ajustarReloj(sala.segundosRestantes);
     notifyListeners();
   }
 
   @override
   void dispose() {
     detener();
+    reloj.dispose();
     super.dispose();
   }
 }

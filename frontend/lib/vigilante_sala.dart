@@ -19,7 +19,7 @@ class VigilanteSala {
   final String codigo;
   final void Function(SalaPartida sala) alCambiar;
   final void Function() alCerrar;
-  final void Function()? alResponder;
+  final void Function(SalaPartida sala)? alResponder;
   final void Function(Object error)? alFallar;
   final Duration intervalo;
 
@@ -51,7 +51,7 @@ class VigilanteSala {
         _ultimaSala = sala;
         alCambiar(sala);
       }
-      if (activo) alResponder?.call();
+      if (activo) alResponder?.call(sala);
     } on ErrorAutenticacion catch (error) {
       if (!activo) return;
       if (error.codigoServidor == 'PARTIDA_NO_ENCONTRADA') {

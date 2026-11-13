@@ -15,6 +15,7 @@ import 'package:frontend/panel_historial_lanzamientos.dart';
 import 'package:frontend/panel_historial_movimientos.dart';
 import 'package:frontend/panel_rivales.dart';
 import 'package:frontend/partida_compartida.dart';
+import 'package:frontend/reloj_turno.dart';
 import 'package:frontend/partidas.dart';
 import 'package:frontend/proveedor_autenticacion.dart';
 import 'package:frontend/seleccion_mapa.dart';
@@ -166,11 +167,25 @@ class _TableroPageState extends State<TableroPage> {
       }
       _sincronizarRonda(compartida);
     });
+    if (compartida.tomarAvisoDeSalto()) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            key: Key('aviso-salto-por-tiempo'),
+            content: Text(mensajeTiempoAgotado),
+          ),
+        );
+    }
   }
 
   void _sincronizarRonda(PartidaCompartida compartida) {
     final ronda = compartida.sala.ronda;
     if (ronda > 0 && _partida.puedeIniciar) _partida.iniciar();
+    if (_partida.tiradaActual != null && compartida.puedoTirarDados) {
+      _partida.perderTurnoPorTiempo();
+      _opcionAnclaSeleccionada = null;
+    }
   }
 
   bool get _dadosPorTirar =>
@@ -203,6 +218,7 @@ class _TableroPageState extends State<TableroPage> {
     if (!_bloqueadoEnRonda && _partida.tiradaActual != null) {
       return ('Elige un número', 'Toca una casilla verde para colocar.');
     }
+    if (compartida.seAcaboMiTiempo) return ('Espera la ronda nueva', null);
     if (compartida.jugueEstaRonda && compartida.esperandoALosDemas) {
       final faltan = compartida.faltanPorJugar;
       final (:jugaron, :total) = compartida.progresoDeRonda;
@@ -600,6 +616,8 @@ class _TableroPageState extends State<TableroPage> {
                     const SizedBox(height: 12),
                     const _FranjaSinConexion(),
                   ],
+                  if (enCurso && compartida != null && !_concedi)
+                    RelojDelTurno(compartida: compartida),
                   if (dadosArriba && panelDados != null) ...[
                     const SizedBox(height: 12),
                     panelDados,
@@ -1184,10 +1202,13 @@ class _FilaDePuntos extends StatelessWidget {
             _SinConexion(nombre: nombre),
             const SizedBox(width: 12),
           ] else if (estado != null) ...[
-            Text(
-              estado,
-              key: Key('multi-estado-$nombre'),
-              style: TextStyle(color: colores.onSurfaceVariant),
+            Flexible(
+              child: Text(
+                estado,
+                key: Key('multi-estado-$nombre'),
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: colores.onSurfaceVariant),
+              ),
             ),
             const SizedBox(width: 12),
           ],

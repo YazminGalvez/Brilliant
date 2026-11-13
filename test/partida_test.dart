@@ -290,6 +290,34 @@ void main() {
       expect(salto.tipo, TipoMovimiento.saltoTurno);
       expect(salto.numeroTirada, 2);
     });
+
+    test(
+      'perder el turno por tiempo descarta la tirada aunque haya jugadas',
+      () {
+        final partida = partidaIniciada(mapaUno, permitirRelanzar: false);
+        partida.registrarTirada([6, 1]);
+        final antes = partida.tablero.celdas.map((c) => c.valor).toList();
+        expect(partida.hayMovimientosPosibles, isTrue);
+
+        partida.perderTurnoPorTiempo();
+
+        expect(partida.tiradaActual, isNull);
+        expect(partida.puedeLanzar, isTrue);
+        expect(partida.tablero.celdas.map((c) => c.valor).toList(), antes);
+        final salto = partida.historialMovimientos.ultimo!;
+        expect(salto.tipo, TipoMovimiento.saltoTurno);
+        expect(salto.numeroTirada, 1);
+      },
+    );
+
+    test('perder el turno por tiempo sin tirada no registra nada', () {
+      final partida = partidaIniciada(mapaUno);
+
+      partida.perderTurnoPorTiempo();
+
+      expect(partida.historialMovimientos.ultimo, isNull);
+      expect(partida.puedeLanzar, isTrue);
+    });
   });
 
   group('Fin de partida', () {
